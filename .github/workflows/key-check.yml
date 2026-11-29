@@ -1,8 +1,9 @@
 name: Key check
 
-# Sends one tiny prompt to Groq and to Gemini each day, so a key that stops
-# working shows up as a failed run instead of a broken feature. Each run uses
-# two short requests, far inside both free tiers.
+# Sends one tiny request to each model CareerPilot uses every day, so a key or
+# model that stops working shows up as a failed run instead of a broken
+# feature. That is one GPT-OSS 20B prompt, one Orpheus line that Whisper then
+# transcribes, and one Gemini prompt, far inside both free tiers.
 
 on:
   schedule:
@@ -26,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Send one test prompt to each provider
+      - name: Send one test request to each model
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

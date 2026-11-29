@@ -1,14 +1,29 @@
-"""Send one tiny prompt to each LLM provider so a dead key shows up as a failed run.
+"""Send one tiny prompt to each model CareerPilot uses so a dead key or model fails the run.
 
-Reads GROQ_API_KEY and GEMINI_API_KEY from the environment. Each provider gets
+Reads GROQ_API_KEY and GEMINI_API_KEY from the environment. Each model gets
 one short request with a capped answer, so a daily run uses a negligible share
-of the free tier. The script prints the model used and the tokens each
-provider counted, and exits with status 1 when any key fails.
+of the free tier. The script prints the model used and the tokens or rate limit
+headers each provider reported, and exits with status 1 when any check fails.
 
-Free tier limits checked on November 25, 2026
+The interviewer's voice models are checked too. Orpheus speaks one short
+sentence and Whisper transcribes that same audio, so each voice model gets one
+request a day. When Orpheus fails, Whisper hears one second of silence instead
+so both failures still show up separately.
+
+Free tier limits checked on November 25 and 27, 2026
   Groq openai/gpt-oss-20b   30 requests and 8K tokens a minute,
                             1K requests and 200K tokens a day
+  Groq canopylabs/orpheus-v1-english
+                            10 requests and 1.2K tokens a minute,
+                            100 requests and 3.6K tokens a day,
+                            200 characters per request
+  Groq whisper-large-v3-turbo
+                            20 requests a minute, 2K requests a day,
+                            7.2K audio seconds an hour, 28.8K a day
                             (console.groq.com/docs/rate-limits)
+  One daily run takes 1 of the 100 Orpheus requests and about 10 tokens, and
+  1 Whisper request billed as 10 audio seconds. The interviewer budget shares
+  out 80% of the daily limits, so the key check fits in what is left.
   Gemini                    published only in the Google AI Studio dashboard,
                             so this check stays at one request a day
 
@@ -21,11 +36,14 @@ which are tried in order when a model is refused.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import urllib.error
 import urllib.request
+import uuid
+import wave
 
 PROMPT = "Reply with the single word ok."
 
@@ -38,6 +56,16 @@ GEMINI_MODELS = [
     for m in (os.environ.get("GEMINI_MODELS", "") or "gemini-3.5-flash-lite").split(",")
     if m.strip()
 ]
+
+GROQ_SPEECH_URL = "https://api.groq.com/openai/v1/audio/speech"
+GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+# The same models and voice the interviewer uses (interview_agent/groq_budget.py).
+TTS_MODEL = "canopylabs/orpheus-v1-english"
+TTS_VOICE = "autumn"
+STT_MODEL = "whisper-large-v3-turbo"
+VOICE_LINE = "CareerPilot voice check."
+
+USER_AGENT = "careerpilot-key-check/1.0"
 
 # Statuses that mean this model is not offered to the key, so the next model
 # is worth trying. Anything else is reported as it is.
@@ -56,7 +84,7 @@ def post_json(url, body, headers, timeout=60):
         # User-Agent with "error code: 1010", so name the client instead.
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "careerpilot-key-check/1.0",
+            "User-Agent": USER_AGENT,
             **headers,
         },
         method="POST",
@@ -74,12 +102,74 @@ def post_json(url, body, headers, timeout=60):
         return 0, {"error": str(error)}
 
 
+def post_bytes(url, data, headers, timeout=60):
+    """POST raw bytes and return the status, the raw answer and its headers."""
+    request = urllib.request.Request(
+        url, data=data, headers={"User-Agent": USER_AGENT, **headers}, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read(), {k.lower(): v for k, v in response.headers.items()}
+    except urllib.error.HTTPError as error:
+        return error.code, error.read(), {k.lower(): v for k, v in (error.headers or {}).items()}
+    except OSError as error:
+        return 0, json.dumps({"error": str(error)}).encode("utf-8"), {}
+
+
+def decode(raw):
+    try:
+        return json.loads(raw or b"{}")
+    except ValueError:
+        return {"error": raw[:300].decode("utf-8", "replace")}
+
+
+def multipart(fields, file_field, filename, content):
+    """Build a multipart/form-data body by hand, since only the standard library is used."""
+    boundary = uuid.uuid4().hex
+    parts = []
+    for name, value in fields.items():
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+        )
+    parts.append(
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
+            f'filename="{filename}"\r\nContent-Type: audio/wav\r\n\r\n'
+        ).encode()
+        + content
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def silent_wav(seconds=1, rate=16000):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(rate)
+        writer.writeframes(b"\x00\x00" * rate * seconds)
+    return buffer.getvalue()
+
+
+def limits(headers):
+    """Groq's rate limit headers show this key's real daily request allowance."""
+    left = headers.get("x-ratelimit-remaining-requests")
+    total = headers.get("x-ratelimit-limit-requests")
+    if left and total:
+        return f", requests left today {left} of {total}"
+    return ""
+
+
 def explain(status, body):
     if status == 401:
         return "the key was rejected (401), so it is wrong or revoked"
     if status == 429:
         return "rate limited (429), so the free tier allowance is used up for now"
     detail = body.get("error") if isinstance(body, dict) else body
+    if isinstance(detail, dict) and detail.get("code") == "model_terms_required":
+        return "needs its terms accepted once in the Groq console playground"
     if isinstance(detail, dict):
         detail = detail.get("message") or detail
     return f"answered {status}: {str(detail)[:300]}"
@@ -131,20 +221,82 @@ def check_gemini(key):
     raise CheckFailed(f"Gemini refused every model it was offered: {', '.join(refused)}")
 
 
-CHECKS = (("GROQ_API_KEY", check_groq), ("GEMINI_API_KEY", check_gemini))
+def check_groq_voice(key):
+    """Speak one line with Orpheus, then transcribe it with Whisper.
+
+    Returns the report lines and the failures, so one model failing never hides
+    the other.
+    """
+    auth = {"Authorization": f"Bearer {key}"}
+    reports, failures = [], []
+
+    status, raw, headers = post_bytes(
+        GROQ_SPEECH_URL,
+        json.dumps(
+            {"model": TTS_MODEL, "voice": TTS_VOICE, "input": VOICE_LINE, "response_format": "wav"}
+        ).encode("utf-8"),
+        {"Content-Type": "application/json", **auth},
+    )
+    if status == 200 and raw:
+        audio = raw
+        reports.append(
+            f"Groq {TTS_MODEL} ok, spoke {len(VOICE_LINE)} characters "
+            f"into {len(raw)} bytes{limits(headers)}"
+        )
+    else:
+        audio = silent_wav()
+        failures.append(f"Groq {TTS_MODEL} {explain(status, decode(raw))}")
+
+    body, content_type = multipart(
+        {"model": STT_MODEL, "language": "en", "response_format": "json", "temperature": "0"},
+        "file",
+        "voice-check.wav",
+        audio,
+    )
+    status, raw, headers = post_bytes(
+        GROQ_TRANSCRIBE_URL, body, {"Content-Type": content_type, **auth}
+    )
+    answer = decode(raw)
+    if status == 200 and isinstance(answer, dict) and "text" in answer:
+        heard = answer["text"].strip()
+        reports.append(f'Groq {STT_MODEL} ok, heard "{heard[:80]}"{limits(headers)}')
+    else:
+        failures.append(f"Groq {STT_MODEL} {explain(status, answer)}")
+    return reports, failures
+
+
+def report_voice(key):
+    reports, failures = check_groq_voice(key)
+    for line in reports:
+        print(line)
+    if failures:
+        raise CheckFailed("\n".join(failures))
+    return None
+
+
+CHECKS = (
+    ("GROQ_API_KEY", check_groq),
+    ("GROQ_API_KEY", report_voice),
+    ("GEMINI_API_KEY", check_gemini),
+)
 
 
 def main(env=os.environ):
     failures = []
+    missing = set()
     for name, check in CHECKS:
         key = env.get(name, "").strip()
         if not key:
-            failures.append(f"The {name} repository secret is missing")
+            if name not in missing:
+                missing.add(name)
+                failures.append(f"The {name} repository secret is missing")
             continue
         try:
-            print(check(key))
+            line = check(key)
+            if line:
+                print(line)
         except CheckFailed as error:
-            failures.append(str(error))
+            failures.extend(str(error).split("\n"))
     for failure in failures:
         print(f"::error::{failure}")
     return 1 if failures else 0

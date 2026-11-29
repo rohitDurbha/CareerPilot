@@ -1,6 +1,9 @@
 """Checks for the daily Groq and Gemini key check, with the network stubbed out."""
 
 import importlib.util
+import io
+import json
+import wave
 
 import pytest
 
@@ -15,10 +18,33 @@ spec.loader.exec_module(key_check)
 GROQ_OK = (200, {"choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": 40}})
 GEMINI_OK = (200, {"candidates": [{}], "usageMetadata": {"totalTokenCount": 9}})
 KEYS = {"GROQ_API_KEY": "g", "GEMINI_API_KEY": "m"}
+LIMITS = {
+    "x-ratelimit-limit-requests": "100",
+    "x-ratelimit-remaining-requests": "99",
+}
+SPEECH_OK = (200, b"RIFF....WAVEfmt ", {"content-type": "audio/wav", **LIMITS})
+WHISPER_OK = (200, b'{"text": " CareerPilot voice check."}', {"content-type": "application/json"})
 
 
 @pytest.fixture
-def calls(monkeypatch):
+def audio(monkeypatch):
+    """Groq speech and transcription requests, answered well unless a test says otherwise."""
+    sent = []
+    answers = {"audio/speech": [SPEECH_OK], "audio/transcriptions": [WHISPER_OK]}
+
+    def fake_post_bytes(url, data, headers, timeout=60):
+        sent.append((url, data, headers))
+        for fragment, queue in answers.items():
+            if url.endswith(fragment):
+                return queue.pop(0)
+        raise AssertionError(f"unexpected request to {url}")
+
+    monkeypatch.setattr(key_check, "post_bytes", fake_post_bytes)
+    return sent, answers
+
+
+@pytest.fixture
+def calls(monkeypatch, audio):
     sent = []
     answers = {}
 
@@ -118,3 +144,76 @@ def test_requests_name_the_client(monkeypatch):
     key_check.post_json("https://api.example.test", {}, {"Authorization": "Bearer x"})
     assert seen["User-agent"].startswith("careerpilot-key-check")
     assert seen["Authorization"] == "Bearer x"
+
+
+def test_voice_models_are_checked_with_one_request_each(calls, audio, capsys):
+    _, answers = calls
+    answers["groq"] = [GROQ_OK]
+    answers["gemini-3.5-flash-lite"] = [GEMINI_OK]
+    sent, _ = audio
+
+    assert key_check.main(KEYS) == 0
+
+    out = capsys.readouterr().out
+    assert len(sent) == 2
+    speech_url, speech_data, speech_headers = sent[0]
+    assert speech_url.endswith("/audio/speech")
+    speech = json.loads(speech_data)
+    assert speech["model"] == "canopylabs/orpheus-v1-english"
+    assert speech["voice"] == "autumn"
+    assert len(speech["input"]) <= 200
+    assert speech_headers["Authorization"] == "Bearer g"
+
+    whisper_url, whisper_data, whisper_headers = sent[1]
+    assert whisper_url.endswith("/audio/transcriptions")
+    assert whisper_headers["Content-Type"].startswith("multipart/form-data; boundary=")
+    # Whisper hears the audio Orpheus just spoke.
+    assert SPEECH_OK[1] in whisper_data
+    assert b"whisper-large-v3-turbo" in whisper_data
+
+    assert "Groq canopylabs/orpheus-v1-english ok" in out
+    assert "requests left today 99 of 100" in out
+    assert 'Groq whisper-large-v3-turbo ok, heard "CareerPilot voice check."' in out
+
+
+def test_orpheus_terms_not_accepted_is_explained(calls, audio, capsys):
+    _, answers = calls
+    answers["groq"] = [GROQ_OK]
+    answers["gemini-3.5-flash-lite"] = [GEMINI_OK]
+    _, audio_answers = audio
+    body = b'{"error": {"message": "The model requires terms acceptance", "code": "model_terms_required"}}'
+    audio_answers["audio/speech"] = [(400, body, {})]
+
+    assert key_check.main(KEYS) == 1
+
+    out = capsys.readouterr().out
+    assert "::error::Groq canopylabs/orpheus-v1-english needs its terms accepted" in out
+    # Whisper is still checked, on a short silent clip instead.
+    assert 'Groq whisper-large-v3-turbo ok' in out
+
+
+def test_whisper_failure_fails_the_run(calls, audio, capsys):
+    _, answers = calls
+    answers["groq"] = [GROQ_OK]
+    answers["gemini-3.5-flash-lite"] = [GEMINI_OK]
+    _, audio_answers = audio
+    audio_answers["audio/transcriptions"] = [(429, b'{"error": {"message": "slow down"}}', {})]
+
+    assert key_check.main(KEYS) == 1
+    assert "::error::Groq whisper-large-v3-turbo rate limited (429)" in capsys.readouterr().out
+
+
+def test_silent_clip_is_a_valid_wav():
+    clip = key_check.silent_wav(seconds=1)
+    with wave.open(io.BytesIO(clip)) as reader:
+        assert reader.getnframes() == reader.getframerate()
+
+
+def test_multipart_body_carries_the_fields_and_the_file():
+    body, content_type = key_check.multipart({"model": "m"}, "file", "a.wav", b"DATA")
+    boundary = content_type.split("boundary=", 1)[1]
+    assert body.startswith(f"--{boundary}\r\n".encode())
+    assert b'name="model"\r\n\r\nm\r\n' in body
+    assert b'name="file"; filename="a.wav"' in body
+    assert b"DATA" in body
+    assert body.endswith(f"--{boundary}--\r\n".encode())
