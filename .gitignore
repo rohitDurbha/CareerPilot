@@ -34,3 +34,6 @@ __pycache__/
 site/
 .vercel/
 pages-site/
+
+# Transcripts the interviewer writes during a mock interview
+interview_agent/*_log.txt

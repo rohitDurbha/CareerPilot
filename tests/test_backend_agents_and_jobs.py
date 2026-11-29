@@ -38,11 +38,11 @@ def launched(monkeypatch, backend):
         return proc
 
     monkeypatch.setattr(backend.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": None, "agent2": None})
+    monkeypatch.setattr(backend, "agent_procs", {"agent1": None})
     return started
 
 
-def test_run_agents_starts_the_interviewer_and_transcriber(backend, launched):
+def test_run_agents_starts_only_the_interviewer(backend, launched):
     response = backend.app.test_client().post(
         "/run_agents", json={"job_title": "Data Analyst", "job_description": "SQL"}
     )
@@ -51,9 +51,9 @@ def test_run_agents_starts_the_interviewer_and_transcriber(backend, launched):
     body = response.get_json()
     assert body["status"] == "started"
     assert body["received"] == {"job_title": "Data Analyst", "job_description": "SQL"}
-    assert body["pids"] == {"agent1": launched[0].pid, "agent2": launched[1].pid}
+    assert body["pids"] == {"agent1": launched[0].pid}
+    assert len(launched) == 1
     assert launched[0].args[1] == backend.INTERVIEWER_SCRIPT
-    assert launched[1].args[1] == backend.TRANSCRIBER_SCRIPT
     for proc in launched:
         assert proc.args[2:] == ["connect", "--room", "test-room"]
 
@@ -75,23 +75,23 @@ def test_cancel_stops_running_agents_and_clears_them(backend, launched):
     response = client.get("/cancel_file1")
 
     assert response.status_code == 200
-    assert response.get_json()["details"] == {"agent1": "terminated", "agent2": "terminated"}
+    assert response.get_json()["details"] == {"agent1": "terminated"}
     assert all(proc.terminated for proc in launched)
-    assert backend.agent_procs == {"agent1": None, "agent2": None}
+    assert backend.agent_procs == {"agent1": None}
 
 
 def test_cancel_reports_agents_that_were_not_running(monkeypatch, backend):
     finished = FakeProcess(["done"], running=False)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": finished, "agent2": None})
+    monkeypatch.setattr(backend, "agent_procs", {"agent1": finished})
     response = backend.app.test_client().get("/cancel_file1")
 
-    assert response.get_json()["details"] == {"agent1": "not running", "agent2": "not running"}
+    assert response.get_json()["details"] == {"agent1": "not running"}
     assert not finished.terminated
 
 
 def test_cancel_reports_an_agent_that_will_not_stop(monkeypatch, backend):
     stuck = FakeProcess(["stuck"], fail_terminate=True)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": stuck, "agent2": None})
+    monkeypatch.setattr(backend, "agent_procs", {"agent1": stuck})
     response = backend.app.test_client().get("/cancel_file1")
 
     details = response.get_json()["details"]

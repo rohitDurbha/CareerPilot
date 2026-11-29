@@ -4,7 +4,9 @@ Run with `python interviewer.py connect --room <room>`.
 
 Everything runs on the Groq free tier with one GROQ_API_KEY. Whisper turns the
 candidate's speech into text, GPT-OSS 20B writes the interviewer's replies and
-Orpheus speaks them. groq_budget.py gives each interview a fixed share of the
+Orpheus speaks them. The candidate's final Whisper transcripts and the
+interviewer's replies go to user_transcribed_log.txt through transcript_log.py,
+so one interview uses one speech to text stream. groq_budget.py gives each interview a fixed share of the
 daily allowance, and the interviewer closes politely before that share runs
 out. The usage is logged when the interview ends.
 """
@@ -42,6 +44,7 @@ from groq_budget import (
     RateWindow,
     split_for_tts,
 )
+from transcript_log import TranscriptLog
 
 
 # ======================
@@ -57,6 +60,9 @@ logger.setLevel(logging.INFO)
 # FILE SETUP (single file, overwritten each run)
 # ======================
 LOG_FILE = Path(__file__).parent / "ai_interview_log.txt"
+# The conversation the dashboard reads back, written from the interviewer's own
+# Whisper transcripts, so no second speech to text agent is needed.
+USER_LOG_FILE = Path(__file__).parent / "user_transcribed_log.txt"
 
 WRAP_UP_INSTRUCTIONS = (
     "Time is up. Thank the candidate warmly and close the interview in one short sentence."
@@ -168,6 +174,8 @@ class AIInterviewerAgent(Agent):
 async def entrypoint(ctx: JobContext):
     # One log file per interview, overwritten each run.
     open(LOG_FILE, "w", encoding="utf-8").close()
+    conversation = TranscriptLog(USER_LOG_FILE)
+    conversation.start()
     budget = InterviewBudget.from_env(os.environ)
     logger.info("Interview budget: %s", budget.caps)
 
@@ -187,6 +195,9 @@ async def entrypoint(ctx: JobContext):
         userdata=InterviewData(interview_id=interview_id),
         use_tts_aligned_transcript=True,
     )
+
+    session.on("user_input_transcribed", conversation.on_user_transcribed)
+    session.on("conversation_item_added", conversation.on_conversation_item)
 
     closing = {"started": False}
 
@@ -212,6 +223,7 @@ async def entrypoint(ctx: JobContext):
     @session.on("close")
     def on_close(_event):
         logger.info(budget.summary())
+        logger.info(conversation.summary())
 
     await session.start(
         agent=AIInterviewerAgent(

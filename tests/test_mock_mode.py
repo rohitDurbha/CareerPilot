@@ -214,7 +214,7 @@ def refuse_subprocess(monkeypatch, backend):
         raise AssertionError("mock mode must not start the interview agents")
 
     monkeypatch.setattr(backend.subprocess, "Popen", no_popen)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": None, "agent2": None})
+    monkeypatch.setattr(backend, "agent_procs", {"agent1": None})
 
 
 def test_mock_agent_process_acts_like_a_running_process():
@@ -238,7 +238,7 @@ def test_run_agents_pretends_to_start_in_mock_mode(monkeypatch, mock_backend):
     body = response.get_json()
     assert body["status"] == "started"
     assert body["mock"] is True
-    assert body["pids"] == {"agent1": None, "agent2": None}
+    assert body["pids"] == {"agent1": None}
     assert body["received"] == {"job_title": "Data Analyst", "job_description": "SQL"}
     interviewer = mock_backend.agent_procs["agent1"]
     assert interviewer.args[1] == mock_backend.INTERVIEWER_SCRIPT
@@ -253,11 +253,11 @@ def test_cancel_stops_the_pretend_agents_in_mock_mode(monkeypatch, mock_backend)
 
     assert response.status_code == 200
     details = response.get_json()["details"]
-    assert details == {"agent1": "terminated", "agent2": "terminated"}
-    assert mock_backend.agent_procs == {"agent1": None, "agent2": None}
+    assert details == {"agent1": "terminated"}
+    assert mock_backend.agent_procs == {"agent1": None}
 
     again = client.get("/cancel_file1").get_json()["details"]
-    assert again == {"agent1": "not running", "agent2": "not running"}
+    assert again == {"agent1": "not running"}
 
 
 def test_run_agents_reports_mock_off_in_real_mode(monkeypatch, backend):
@@ -268,9 +268,9 @@ def test_run_agents_reports_mock_off_in_real_mode(monkeypatch, backend):
             self.args = args
 
     monkeypatch.setattr(backend.subprocess, "Popen", Proc)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": None, "agent2": None})
+    monkeypatch.setattr(backend, "agent_procs", {"agent1": None})
     body = backend.app.test_client().post("/run_agents", json={}).get_json()
 
     assert body["mock"] is False
-    assert body["message"] == "Both agents launched successfully"
-    assert body["pids"] == {"agent1": 4242, "agent2": 4242}
+    assert body["message"] == "The interviewer launched successfully"
+    assert body["pids"] == {"agent1": 4242}

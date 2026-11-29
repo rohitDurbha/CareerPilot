@@ -32,11 +32,11 @@ def jobs_collection():
         pymongo_collection = client[settings.mongo_db][settings.mongo_collection]
     return pymongo_collection
 
-# The LiveKit interview agents live in interview_agent/ at the repository root.
+# The LiveKit interviewer lives in interview_agent/ at the repository root.
 AGENT_DIR = Path(__file__).resolve().parent.parent / "interview_agent"
 INTERVIEWER_SCRIPT = str(AGENT_DIR / "interviewer.py")
-TRANSCRIBER_SCRIPT = str(AGENT_DIR / "transcriber.py")
 AI_LOG_PATH = str(AGENT_DIR / "ai_interview_log.txt")
+# The interviewer writes the conversation here from its own Whisper transcripts.
 USER_LOG_PATH = str(AGENT_DIR / "user_transcribed_log.txt")
 
 
@@ -65,7 +65,7 @@ def missing_setting(error):
     return jsonify({"error": "Backend is not configured", "details": str(error)}), 503
 
 # --- Globals for subprocess management ---
-agent_procs = {"agent1": None, "agent2": None}
+agent_procs = {"agent1": None}
 
 
 def launch_agent(script):
@@ -152,10 +152,9 @@ def run_agents():
         job_description = data.get("job_description", "")
 
         agent_procs["agent1"] = launch_agent(INTERVIEWER_SCRIPT)
-        agent_procs["agent2"] = launch_agent(TRANSCRIBER_SCRIPT)
-        message = "Both agents launched successfully"
+        message = "The interviewer launched successfully"
         if settings.mock_mode:
-            message = "Mock mode is on, so the agents were not started"
+            message = "Mock mode is on, so the interviewer was not started"
         return jsonify(
             {
                 "status": "started",
@@ -163,7 +162,6 @@ def run_agents():
                 "mock": settings.mock_mode,
                 "pids": {
                     "agent1": agent_procs["agent1"].pid,
-                    "agent2": agent_procs["agent2"].pid,
                 },
                 "received": {
                     "job_title": job_title,

@@ -10,14 +10,14 @@ BACKEND = ROOT / "Project" / "backend.py"
 
 
 def test_agent_scripts_exist_and_compile():
-    for name in ("interviewer.py", "transcriber.py"):
+    for name in ("interviewer.py",):
         script = AGENT_DIR / name
         assert script.is_file(), f"missing {script}"
         py_compile.compile(str(script), doraise=True)
 
 
 def test_agents_define_an_entrypoint():
-    for name in ("interviewer.py", "transcriber.py"):
+    for name in ("interviewer.py",):
         tree = ast.parse((AGENT_DIR / name).read_text(encoding="utf-8"))
         names = {
             node.name
