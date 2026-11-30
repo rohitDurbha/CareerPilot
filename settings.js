@@ -92,4 +92,4 @@ window.CAREERPILOT_DEMO_RESPONSES = {"GET /":{"status":200,"body":"Backend is ru
   }
 })(typeof window !== 'undefined' ? window : null);
 
-// Built from 1b9ca6786244e4b1a87fedecc274c0cf2a387bb7
+// Built from cf452ec0a6cfbe5aad7926aee77fa316b5704b8f
