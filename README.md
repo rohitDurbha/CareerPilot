@@ -1,5 +1,7 @@
 **CareerPilot**
 
+Live demo at https://careerpilot-demo-plum.vercel.app, running in mock mode with three sample jobs. The interview room will be at https://careerpilot-meet.vercel.app once its first build goes through.
+
 Find. Fit. Apply. Train.
 
 CareerPilot is an AI-powered job search companion that automates opportunity discovery, resume–JD scoring, and interview preparation. It helps students and jobseekers reduce repetitive effort and get real-time insights through intelligent agents.

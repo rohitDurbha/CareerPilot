@@ -121,16 +121,26 @@ def run(site, meet=None, attempts=5, pause=10, fetch=fetch, static=False):
     return failed
 
 
-if __name__ == "__main__":
-    args = sys.argv[1:]
+USAGE = "usage: live_check.py https://site.example [--meet https://room.example | --static]"
+
+
+def parse_args(argv):
+    """Return (site, meet, static) from the command line arguments."""
+    static = "--static" in argv
+    args = [arg for arg in argv if arg != "--static"]
     meet = None
-    static = "--static" in args
-    args = [arg for arg in args if arg != "--static"]
     if len(args) == 3 and args[1] == "--meet":
-        meet = args[2]
+        meet = args[2].strip()
+        if not meet:
+            # An empty address means the room failed to publish, so the room
+            # checks must fail rather than be skipped.
+            sys.exit("the interview room address is empty, so the room was not published")
         args = args[:1]
     if len(args) != 1:
-        sys.exit(
-            "usage: live_check.py https://site.example [--meet https://room.example | --static]"
-        )
-    sys.exit(1 if run(args[0], meet, static=static) else 0)
+        sys.exit(USAGE)
+    return args[0], meet, static
+
+
+if __name__ == "__main__":
+    site, meet, static = parse_args(sys.argv[1:])
+    sys.exit(1 if run(site, meet, static=static) else 0)

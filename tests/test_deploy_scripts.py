@@ -176,3 +176,37 @@ def test_deploy_passes_the_backend_secrets_through_the_shared_flags():
     assert "CAREERPILOT_MOCK=1" not in workflow
     for name in LIVE_SECRETS:
         assert f"{name}: ${{{{ secrets.{name} }}}}" in workflow
+
+
+def test_live_check_reads_the_site_and_the_room_from_its_arguments():
+    assert live_check.parse_args([SITE, "--meet", MEET]) == (SITE, MEET, False)
+    assert live_check.parse_args([SITE, "--static"]) == (SITE, None, True)
+    assert live_check.parse_args([SITE]) == (SITE, None, False)
+
+
+def test_live_check_refuses_an_empty_room_address():
+    # On November 30, 2026 the room failed to publish, the deploy passed an
+    # empty --meet and the room checks were skipped without a word.
+    import pytest
+
+    with pytest.raises(SystemExit) as stopped:
+        live_check.parse_args([SITE, "--meet", ""])
+    assert "room" in str(stopped.value)
+
+
+def test_deploy_stops_when_a_publish_step_fails_inside_a_pipe():
+    workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+    # The default Actions shell has no pipefail, so "deploy | tail -n 1"
+    # used to pass with an empty address when Vercel refused the build.
+    assert "defaults:\n  run:\n    shell: bash" in workflow
+    assert 'if [ -z "$meet" ]' in workflow
+    assert 'if [ -z "$site" ]' in workflow
+
+
+def test_interview_room_uses_a_patched_next_release():
+    import json
+
+    package = json.loads((ROOT / "meet" / "package.json").read_text(encoding="utf-8"))
+    major, minor, patch = (int(part) for part in package["dependencies"]["next"].split("."))
+    # Vercel refuses to build Next.js 15.2.0 to 15.2.5 (CVE-2025-66478).
+    assert (major, minor) == (15, 2) and patch >= 6

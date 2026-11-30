@@ -25,6 +25,12 @@ env:
   SITE_PROJECT: careerpilot-demo
   MEET_PROJECT: careerpilot-meet
 
+# The default shell has no pipefail, so a failed deploy piped into tail would
+# pass with an empty address. Running under bash adds -o pipefail.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   deploy:
     name: Test and deploy to Vercel
@@ -73,6 +79,10 @@ jobs:
         run: |
           source .github/scripts/backend_flags.sh
           site=$(.github/scripts/vercel_deploy.sh . "$SITE_PROJECT" "${backend_flags[@]}" | tail -n 1)
+          if [ -z "$site" ]; then
+            echo "::error::Vercel did not return an address for the pages"
+            exit 1
+          fi
           echo "url=$site" >> "$GITHUB_OUTPUT"
           echo "Pages at $site with the backend in $backend_mode mode" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish the interview room
@@ -93,6 +103,10 @@ jobs:
             fi
           done
           meet=$(.github/scripts/vercel_deploy.sh meet "$MEET_PROJECT" "${flags[@]}" | tail -n 1)
+          if [ -z "$meet" ]; then
+            echo "::error::Vercel did not return an address for the interview room"
+            exit 1
+          fi
           echo "url=$meet" >> "$GITHUB_OUTPUT"
           echo "Interview room at $meet" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Point the pages at the interview room
