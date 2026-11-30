@@ -61,6 +61,7 @@ def _site_answers(meet_url=MEET):
         MEET + "/": (200, "<html>"),
         MEET + "/api/health": (200, '{"ok": true, "livekitConfigured": false}'),
         MEET + "/rooms/test-room": (200, "<html>"),
+        MEET + "/avatars/interviewer.glb": (200, "glTF\x02\x00\x00\x00"),
     }
 
 
@@ -210,3 +211,10 @@ def test_interview_room_uses_a_patched_next_release():
     major, minor, patch = (int(part) for part in package["dependencies"]["next"].split("."))
     # Vercel refuses to build Next.js 15.2.0 to 15.2.5 (CVE-2025-66478).
     assert (major, minor) == (15, 2) and patch >= 6
+
+
+def test_live_check_fails_when_the_room_avatar_is_missing():
+    answers = _site_answers()
+    answers[MEET + "/avatars/interviewer.glb"] = (404, "Not Found")
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    assert failed == ["room avatar"]

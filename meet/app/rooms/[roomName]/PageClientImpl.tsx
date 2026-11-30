@@ -31,6 +31,7 @@ import { useSetupE2EE } from '@/lib/useSetupE2EE';
 import { useLowCPUOptimizer } from '@/lib/usePerfomanceOptimiser';
 import { careerpilotApiUrl } from '@/lib/careerpilotApi';
 import { parseConnectionDetails } from '@/lib/connectionDetails';
+import { InterviewerAvatar, RoomInterviewerAvatar } from '@/lib/InterviewerAvatar';
 
 const CONN_DETAILS_ENDPOINT =
   process.env.NEXT_PUBLIC_CONN_DETAILS_ENDPOINT ?? '/api/connection-details';
@@ -82,7 +83,8 @@ export function PageClientImpl(props: {
   return (
     <main data-lk-theme="default" style={{ height: '100%' }}>
       {connectionDetails === undefined || preJoinChoices === undefined ? (
-        <div style={{ display: 'grid', placeItems: 'center', height: '100%' }}>
+        <div className="interview-prejoin">
+          <InterviewerAvatar caption="Your interviewer will speak once you join" />
           {joinError && (
             <p role="alert" style={{ maxWidth: '32rem', textAlign: 'center', color: '#ffb4b4' }}>
               Could not join the interview room. {joinError}
@@ -252,10 +254,15 @@ function VideoConferenceComponent(props: {
     <div className="lk-room-container">
       <RoomContext.Provider value={room}>
         <KeyboardShortcuts />
-        <VideoConference
-          chatMessageFormatter={formatChatMessageLinks}
-          SettingsComponent={SHOW_SETTINGS_MENU ? SettingsMenu : undefined}
-        />
+        <div className="interview-layout">
+          <RoomInterviewerAvatar />
+          <div className="interview-layout__call">
+            <VideoConference
+              chatMessageFormatter={formatChatMessageLinks}
+              SettingsComponent={SHOW_SETTINGS_MENU ? SettingsMenu : undefined}
+            />
+          </div>
+        </div>
         <DebugMode />
         <RecordingIndicator />
       </RoomContext.Provider>

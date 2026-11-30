@@ -72,6 +72,8 @@ MEET_CHECKS = [
     ("room home", "/", lambda s, b: s == 200),
     ("room health", "/api/health", lambda s, b: s == 200 and health_ok(b)),
     ("interview room", "/rooms/test-room", lambda s, b: s == 200),
+    # A glTF binary file starts with the bytes "glTF".
+    ("room avatar", "/avatars/interviewer.glb", lambda s, b: s == 200 and b.startswith("glTF")),
 ]
 
 

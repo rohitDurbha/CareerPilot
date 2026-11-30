@@ -65,3 +65,65 @@ h2 a {
 h2 a {
   text-decoration: none;
 }
+
+/* Interviewer avatar beside the call, stacked above it on narrow screens. */
+.interview-prejoin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-height: 100%;
+  padding: 1rem;
+}
+
+.interview-prejoin .interviewer-avatar {
+  width: min(320px, 100%);
+  height: 280px;
+}
+
+.interview-layout {
+  display: flex;
+  height: 100%;
+}
+
+.interview-layout > .interviewer-avatar {
+  flex: 0 0 clamp(240px, 30%, 420px);
+}
+
+.interview-layout__call {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.interviewer-avatar {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  background: #111;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.interviewer-avatar__stage {
+  flex: 1;
+  min-height: 0;
+}
+
+.interviewer-avatar figcaption {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  text-align: center;
+  color: #ccc;
+}
+
+@media (max-width: 700px) {
+  .interview-layout {
+    flex-direction: column;
+  }
+
+  .interview-layout > .interviewer-avatar {
+    flex: 0 0 35vh;
+  }
+}

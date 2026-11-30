@@ -1,6 +1,6 @@
 **CareerPilot**
 
-Live demo at https://careerpilot-demo-plum.vercel.app, running in mock mode with three sample jobs. The interview room will be at https://careerpilot-meet.vercel.app once its first build goes through.
+Live demo at https://careerpilot-demo-plum.vercel.app, running in mock mode with three sample jobs. The mock interview room, with a 3D interviewer face, is at https://careerpilot-meet.vercel.app.
 
 Find. Fit. Apply. Train.
 
