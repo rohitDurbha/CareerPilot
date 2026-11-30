@@ -15,7 +15,8 @@ TalkingHead can still animate the face. Two things change.
   is given, which roughly halves the blend shape data while the face keeps the
   lighting of its resting pose.
 
-Only the Python standard library, numpy and Pillow are needed.
+Only the Python standard library, numpy and Pillow are needed, as listed in
+scripts/requirements.txt.
 """
 
 from __future__ import annotations

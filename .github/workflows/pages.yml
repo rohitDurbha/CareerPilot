@@ -39,12 +39,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: Project/requirements.txt
+          cache-dependency-path: |
+            Project/requirements.txt
+            scripts/requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Install backend dependencies
-        run: pip install -r Project/requirements.txt pytest
+        run: pip install -r Project/requirements.txt -r scripts/requirements.txt pytest
       - name: Run backend tests
         run: python -m pytest -q
       - name: Record the mock backend answers

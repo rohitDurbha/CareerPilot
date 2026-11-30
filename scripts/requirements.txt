@@ -1,0 +1,4 @@
+# Packages for the repository scripts, such as shrink_avatar.py. The backend
+# itself does not need them.
+numpy>=2,<3
+Pillow>=11,<13
