@@ -39,7 +39,7 @@ DEFAULT_JOB_BOARDS = (
 # and leaves room in a free tier prompt when a job is scored against a resume.
 MAX_DESCRIPTION_CHARS = 4000
 MAX_LIMIT = 100
-TIMEOUT_SECONDS = 8
+TIMEOUT_SECONDS = 20
 USER_AGENT = "CareerPilot job search (+https://github.com/rohitDurbha/CareerPilot)"
 
 SLUG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")

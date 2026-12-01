@@ -1,7 +1,7 @@
 // Builds the static half of the hosted CareerPilot demo into site/.
 //
-// Vercel runs this before each deploy. It copies the two HTML pages and
-// settings.js, and puts the hosted addresses in front of settings.js so the
+// Vercel runs this before each deploy. It copies the two HTML pages,
+// job_openings.js and settings.js, and puts the hosted addresses in front of settings.js so the
 // pages call the backend function at /api on the same site. Locally the pages
 // keep using Project/settings.js as it is.
 //
@@ -58,7 +58,7 @@ const ROOM_NOTICE = `<!doctype html>
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const page of ['index.html', 'dashboard.html']) {
+for (const page of ['index.html', 'dashboard.html', 'job_openings.js']) {
   copyFileSync(join(project, page), join(out, page));
 }
 const prelude =

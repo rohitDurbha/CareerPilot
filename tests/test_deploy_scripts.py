@@ -54,6 +54,7 @@ def _site_answers(meet_url=MEET):
     return {
         SITE + "/": (200, '<script src="settings.js"></script>'),
         SITE + "/dashboard.html": (200, "fetch(latest_jobs)"),
+        SITE + "/job_openings.js": (200, "root.CareerPilotOpenings = api;"),
         SITE + "/settings.js": (200, settings),
         SITE + "/api/": (200, "Backend is running"),
         SITE + "/api/latest_jobs": (200, '{"count": 1, "jobs": [{}]}'),

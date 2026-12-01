@@ -82,6 +82,7 @@ def test_static_build_carries_the_recordings_and_a_room_notice(tmp_path, recorde
     assert files == [
         "dashboard.html",
         "index.html",
+        "job_openings.js",
         "rooms/test-room/index.html",
         "settings.js",
     ]

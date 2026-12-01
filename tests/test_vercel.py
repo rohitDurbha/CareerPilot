@@ -117,6 +117,7 @@ def test_built_site_calls_the_function_on_the_same_site(tmp_path):
     assert sorted(p.name for p in out.iterdir()) == [
         "dashboard.html",
         "index.html",
+        "job_openings.js",
         "settings.js",
     ]
     assert _urls(out / "settings.js") == {
