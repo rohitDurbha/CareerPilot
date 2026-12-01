@@ -58,7 +58,24 @@ CHECKS = [
     ("backend", "/api/", lambda s, b: s == 200 and "Backend is running" in b),
     ("sample jobs", "/api/latest_jobs", lambda s, b: s == 200 and jobs_listed(b)),
     ("backend health", "/api/health", lambda s, b: s == 200 and backend_ready(b)),
+    # Real postings from the public Greenhouse, Lever and Ashby boards.
+    ("job boards", "/api/job_boards?keyword=engineer&limit=5", lambda s, b: s == 200 and jobs_listed(b)),
 ]
+
+
+def board_summary(body):
+    """Describe how each job board answered, so a wrong board name shows up."""
+    try:
+        boards = json.loads(body).get("boards") or []
+    except (ValueError, AttributeError):
+        return ""
+    return ", ".join(
+        f"{b.get('board')} {b.get('jobs')} jobs" if b.get("ok") else f"{b.get('board')} failed with {b.get('error')}"
+        for b in boards
+    )
+
+
+NOTES = {"job boards": board_summary}
 
 
 def health_ok(body):
@@ -114,6 +131,8 @@ def run(site, meet=None, attempts=5, pause=10, fetch=fetch, static=False):
             status, body = fetch(url)
             if passes(status, body):
                 print(f"ok    {name:16} {url} answered {status}")
+                if name in NOTES:
+                    print(f"      {NOTES[name](body)}")
                 break
             if attempt == attempts:
                 print(f"FAIL  {name:16} {url} answered {status}: {body[:200]!r}")

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "3f2a1b9c-0000-4000-8000-000000000001",
+    "text": "Data Engineer",
+    "categories": {"commitment": "Full-time", "department": "Engineering", "location": "New York, NY", "team": "Data"},
+    "createdAt": 1764000000000,
+    "description": "<div>Build pipelines.</div>",
+    "descriptionPlain": "Build pipelines.",
+    "lists": [{"text": "What you will do", "content": "<li>Run Airflow</li><li>Model data in dbt</li>"}],
+    "additional": "<div>We sponsor visas.</div>",
+    "additionalPlain": "We sponsor visas.",
+    "hostedUrl": "https://jobs.lever.co/examplelever/3f2a1b9c-0000-4000-8000-000000000001",
+    "applyUrl": "https://jobs.lever.co/examplelever/3f2a1b9c-0000-4000-8000-000000000001/apply",
+    "workplaceType": "hybrid"
+  },
+  {
+    "id": "3f2a1b9c-0000-4000-8000-000000000002",
+    "text": "Product Designer",
+    "categories": {"location": "Anywhere"},
+    "createdAt": 1763000000000,
+    "descriptionPlain": "Design things.",
+    "lists": [],
+    "hostedUrl": "https://jobs.lever.co/examplelever/3f2a1b9c-0000-4000-8000-000000000002",
+    "workplaceType": "remote"
+  }
+]

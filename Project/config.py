@@ -10,6 +10,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from job_boards import DEFAULT_JOB_BOARDS
+
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 DEFAULT_MONGO_URI = "mongodb://localhost:27017"
@@ -52,6 +54,8 @@ class Settings:
     mock_mode: bool = False
     allowed_origins: tuple = LOCAL_ORIGINS
     port: int = DEFAULT_PORT
+    # Public Greenhouse, Lever and Ashby boards that /job_boards searches.
+    job_boards: str = DEFAULT_JOB_BOARDS
 
     def require(self, field, env_name):
         """Return a setting or raise a clear error naming the variable to set."""
@@ -98,6 +102,7 @@ def load_settings(env_file=None):
         mock_mode=_read_flag("CAREERPILOT_MOCK"),
         allowed_origins=_read_origins("CAREERPILOT_ALLOWED_ORIGINS"),
         port=_read_port("PORT"),
+        job_boards=_read("CAREERPILOT_JOB_BOARDS", DEFAULT_JOB_BOARDS),
     )
 
 

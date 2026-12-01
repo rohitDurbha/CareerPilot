@@ -56,6 +56,9 @@ Every session opens the live link first, adds anything broken here, and fixes th
     - [x] `meet/lib/InterviewerAvatar.tsx` loads TalkingHead 1.8.2 with three.js 0.186 in the browser, shows the face on the join screen and beside the call, and drives `jawOpen` and `viseme_aa` from the loudness of the interview agent's microphone track (`meet/lib/avatarLipSync.ts`). Checked in headless Chromium, where the join screen draws the face, and the live check now fetches the avatar file from the hosted room.
     - [ ] Watch the mouth follow a real interview. This needs the LiveKit secrets listed under Needs Rohit, since the room cannot sign tokens without them.
 - [ ] 8. Replace the LinkedIn crawler, which breaks LinkedIn's terms, with public Greenhouse, Lever and Ashby job board APIs.
+  - [x] a. Add `Project/job_boards.py`, which reads the public Greenhouse, Lever and Ashby board APIs at once, turns each posting into the job shape the dashboard already uses, and filters by title words and location, plus `GET /job_boards` on the backend with the boards set by `CAREERPILOT_JOB_BOARDS`. Delete `Project/jd_crawler.py` with its BeautifulSoup and requests packages. The deploy live check now asks the hosted backend for engineer jobs and prints how each board answered.
+  - [ ] b. Have `/trigger` in live mode save the board jobs to MongoDB in place of the Apify job search webhook, keyed by `jobId` so repeated searches update rather than duplicate.
+  - [ ] c. Show the real board jobs on the hosted demo's search page, so a visitor sees current postings without an account.
 - [ ] 9. Keep resume scoring on the Groq free tier and add a clear score breakdown.
 - [ ] 10. Rebuild the plain HTML dashboard and search pages as real Next.js pages that share components with the interview room.
 - [ ] 11. Tests, CI and a rewritten README.

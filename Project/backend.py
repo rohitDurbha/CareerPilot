@@ -10,6 +10,7 @@ from flask_cors import CORS
 from PyPDF2 import PdfReader
 from pymongo import MongoClient
 
+import job_boards
 import mock_workflows
 from config import MissingSettingError, load_settings, service_status
 
@@ -249,6 +250,36 @@ def trigger():
     except Exception as e:
         print(traceback.format_exc())
         return jsonify({"error": "Server error", "details": str(e)}), 500
+
+@app.route("/job_boards", methods=["GET"])
+def job_board_search():
+    """Search the public Greenhouse, Lever and Ashby boards for open jobs.
+
+    These boards need no key, so the route works the same in mock and live
+    mode. The CDN keeps each answer for 15 minutes so repeated searches do
+    not reach the boards again.
+    """
+    keyword = request.args.get("keyword", "").strip()[:100]
+    location = request.args.get("location", "").strip()[:100]
+    raw_limit = request.args.get("limit", "20")
+    if not raw_limit.isdigit() or not 1 <= int(raw_limit) <= job_boards.MAX_LIMIT:
+        return jsonify({"error": f"limit must be a whole number from 1 to {job_boards.MAX_LIMIT}"}), 400
+    try:
+        boards = job_boards.parse_boards(settings.job_boards)
+    except job_boards.BoardConfigError as error:
+        return jsonify({"error": "CAREERPILOT_JOB_BOARDS is not valid", "details": str(error)}), 503
+    if not boards:
+        return jsonify({"error": "CAREERPILOT_JOB_BOARDS names no job boards"}), 503
+
+    result = job_boards.search(boards, keyword, location, int(raw_limit))
+    result["received"] = {"keyword": keyword, "location": location}
+    answered = any(board["ok"] for board in result["boards"])
+    response = jsonify(result)
+    if answered:
+        response.headers["Cache-Control"] = "public, s-maxage=900, stale-while-revalidate=3600"
+    else:
+        response.headers["Cache-Control"] = "no-store"
+    return response, (200 if answered else 502)
 
 # --- Synchronous /latest_jobs endpoint using PyMongo ---
 @app.route("/latest_jobs", methods=["GET"])

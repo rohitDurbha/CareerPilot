@@ -10,7 +10,6 @@ PROJECT = ROOT / "Project"
 
 # Import names that differ from the name used on PyPI.
 IMPORT_TO_PACKAGE = {
-    "bs4": "beautifulsoup4",
     "flask_cors": "flask-cors",
     "dotenv": "python-dotenv",
 }

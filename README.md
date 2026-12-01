@@ -73,6 +73,10 @@ Here is what each part of the app does while mock mode is on.
 
 Every mock response carries `"mock": true` so it is easy to tell sample data from real results. To change the sample jobs or scores, edit the two JSON files in `Project/mock_data` and keep their `jobId` values matching.
 
+**Real jobs from public job boards**
+
+`GET /job_boards?keyword=data&location=remote&limit=20` (or `/api/job_boards` on the hosted demo) searches the public Greenhouse, Lever and Ashby job board APIs, which list every open role a company posts as JSON with no key and no scraping. They replace the old LinkedIn crawler, which broke LinkedIn's terms. `Project/job_boards.py` asks every board at once, keeps jobs whose title holds every keyword word and whose location contains the location (`remote` also matches jobs marked remote), and returns them newest first in the same shape as the sample jobs, with descriptions cut to 4,000 characters. A board that fails is listed under `boards` with its error and never stops the search. The boards come from `CAREERPILOT_JOB_BOARDS`, described in `Project/.env.example`, and the route works the same in mock and live mode because it needs no account.
+
 **Running the backend on a host**
 
 Hosts run the backend with gunicorn, which reads its settings from `Project/gunicorn.conf.py`. It listens on the `PORT` variable that the host provides and falls back to 5001 when that is not set. It keeps a single worker with a few threads, because the interview agent processes are tracked inside that one worker.

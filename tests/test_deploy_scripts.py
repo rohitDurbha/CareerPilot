@@ -58,6 +58,11 @@ def _site_answers(meet_url=MEET):
         SITE + "/api/": (200, "Backend is running"),
         SITE + "/api/latest_jobs": (200, '{"count": 1, "jobs": [{}]}'),
         SITE + "/api/health": (200, '{"mode": "mock", "ready": true, "missing": []}'),
+        SITE + "/api/job_boards?keyword=engineer&limit=5": (
+            200,
+            '{"boards": [{"board": "ashby:linear", "ok": true, "jobs": 9}, '
+            '{"board": "lever:x", "ok": false, "error": "HTTP 404"}], "count": 1, "jobs": [{}]}',
+        ),
         MEET + "/": (200, "<html>"),
         MEET + "/api/health": (200, '{"ok": true, "livekitConfigured": false}'),
         MEET + "/rooms/test-room": (200, "<html>"),
@@ -218,3 +223,12 @@ def test_live_check_fails_when_the_room_avatar_is_missing():
     answers[MEET + "/avatars/interviewer.glb"] = (404, "Not Found")
     failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
     assert failed == ["room avatar"]
+
+
+def test_live_check_needs_real_jobs_from_the_job_boards(capsys):
+    answers = _site_answers()
+    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__) == []
+    assert "ashby:linear 9 jobs, lever:x failed with HTTP 404" in capsys.readouterr().out
+    answers[SITE + "/api/job_boards?keyword=engineer&limit=5"] = (200, '{"count": 0, "jobs": []}')
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    assert failed == ["job boards"]

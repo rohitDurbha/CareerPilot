@@ -61,9 +61,9 @@ def test_prefix_is_only_stripped_at_the_start(api_client):
 def test_root_requirements_cover_the_backend():
     hosted = _names(ROOT / "requirements.txt")
     local = _names(PROJECT / "requirements.txt")
-    # The function needs every backend package except the local server and
-    # the crawler's HTML parser, and nothing the backend does not use.
-    assert hosted == local - {"gunicorn", "beautifulsoup4", "requests"}
+    # The function needs every backend package except the local server, and
+    # nothing the backend does not use.
+    assert hosted == local - {"gunicorn"}
 
 
 def test_vercel_routes_api_to_the_function_and_serves_the_pages():
