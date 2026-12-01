@@ -9,7 +9,7 @@ CareerPilot is an AI-powered job search companion that automates opportunity dis
 **Features**
 
 **1. Job Discovery Automation:**
-Uses Activepieces and Apify to scrape and normalize job listings from multiple sources.
+Reads open roles from the public Greenhouse, Lever and Ashby job board APIs, which need no key and no scraping.
    
 **2. Resume Scoring**
    Groq API matches your resume with job descriptions and provides improvement tips.
@@ -26,7 +26,7 @@ Stores job records, resume scores, interview transcripts, analytics, and session
 
 **How It Works**
 
-**1. Job Search Workflow**: User enters keywords/location, Activepieces triggers Apify job-scraping actors, Backend cleans, enriches, geocodes, and deduplicates results, Jobs are stored with provenance and freshness checks.
+**1. Job Search Workflow**: User enters keywords and a location, the backend searches the public Greenhouse, Lever and Ashby job boards of the companies in `CAREERPILOT_JOB_BOARDS`, and the matching jobs are saved to MongoDB by job ID so repeat searches update them instead of adding copies.
 
 
 **2. Resume Evaluation**: User uploads resume, Groq compares resume vs job descriptions, System generates similarity score + tips.
@@ -75,7 +75,7 @@ Every mock response carries `"mock": true` so it is easy to tell sample data fro
 
 **Real jobs from public job boards**
 
-`GET /job_boards?keyword=data&location=remote&limit=20` (or `/api/job_boards` on the hosted demo) searches the public Greenhouse, Lever and Ashby job board APIs, which list every open role a company posts as JSON with no key and no scraping. They replace the old LinkedIn crawler, which broke LinkedIn's terms. `Project/job_boards.py` asks every board at once, keeps jobs whose title holds every keyword word and whose location contains the location (`remote` also matches jobs marked remote), and returns them newest first in the same shape as the sample jobs, with descriptions cut to 4,000 characters. A board that fails is listed under `boards` with its error and never stops the search. The boards come from `CAREERPILOT_JOB_BOARDS`, described in `Project/.env.example`, and the route works the same in mock and live mode because it needs no account. When the search form on `index.html` is sent, `Project/job_openings.js` lists up to ten of these openings under the form with a link to each posting.
+`GET /job_boards?keyword=data&location=remote&limit=20` (or `/api/job_boards` on the hosted demo) searches the public Greenhouse, Lever and Ashby job board APIs, which list every open role a company posts as JSON with no key and no scraping. They replace the old LinkedIn crawler, which broke LinkedIn's terms. `Project/job_boards.py` asks every board at once, keeps jobs whose title holds every keyword word and whose location contains the location (`remote` also matches jobs marked remote), and returns them newest first in the same shape as the sample jobs, with descriptions cut to 4,000 characters. A board that fails is listed under `boards` with its error and never stops the search. The boards come from `CAREERPILOT_JOB_BOARDS`, described in `Project/.env.example`, and the route works the same in mock and live mode because it needs no account. In live mode `/trigger` uses the same search in place of the old Apify job search webhook. It saves up to 50 matching board jobs to MongoDB with `jobId` as the key, so a repeat search updates jobs instead of adding copies, stamps them with the search time that `/latest_jobs` sorts on, and then calls the resume match webhook to score them. When the search form on `index.html` is sent, `Project/job_openings.js` lists up to ten of these openings under the form with a link to each posting.
 
 **Running the backend on a host**
 
@@ -101,7 +101,7 @@ The hosted backend reads the same settings as `Project/.env.example`, passed in 
 | Secret | What it is |
 | --- | --- |
 | `MONGO_URI` | Connection string of the MongoDB Atlas cluster that holds the scored jobs. A free M0 cluster is enough. In Atlas, allow access from anywhere (`0.0.0.0/0`), because Vercel functions have no fixed address. |
-| `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | Webhook URL of the Activepieces flow that searches for jobs. |
+| `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | Webhook URL of the Activepieces flow that `/upload_resume` posts to. Job searches from `/trigger` use the public job boards instead. |
 | `ACTIVEPIECES_RESUME_MATCH_WEBHOOK` | Webhook URL of the Activepieces flow that scores the resume against those jobs. |
 | `MONGO_DB`, `MONGO_COLLECTION` | Optional database and collection names, defaulting to `scrapped_jobs` and `Careerpilot`. |
 

@@ -3,12 +3,13 @@ import aiohttp
 import subprocess
 import sys
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from PyPDF2 import PdfReader
-from pymongo import MongoClient
+from pymongo import MongoClient, UpdateOne
 
 import job_boards
 import mock_workflows
@@ -102,6 +103,47 @@ async def trigger_workflow(url, payload):
             except Exception:
                 data = await resp.text()
             return {"status": resp.status, "data": data}
+
+# How many board jobs one live search saves to MongoDB for scoring.
+BOARD_JOBS_PER_SEARCH = 50
+
+
+def save_board_jobs(jobs, now=None):
+    """Upsert board jobs into MongoDB by jobId, so a repeat search updates them.
+
+    lastUpdatedTime is set to the time of this search, which is what
+    /latest_jobs sorts on. Returns how many documents were added or changed.
+    """
+    if not jobs:
+        return 0
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    operations = [
+        UpdateOne({"jobId": job["jobId"]}, {"$set": {**job, "lastUpdatedTime": stamp}}, upsert=True)
+        for job in jobs
+    ]
+    result = jobs_collection().bulk_write(operations, ordered=False)
+    return result.upserted_count + result.modified_count
+
+
+async def search_jobs(keyword, location):
+    """Find jobs for /trigger and return a result shaped like a workflow call.
+
+    Mock mode replays the sample job search. Live mode reads the public job
+    boards in place of the old Apify LinkedIn search and saves the matches to
+    MongoDB, where the resume match workflow scores them.
+    """
+    if settings.mock_mode:
+        payload = {"keyword": [keyword], "location": location, "publishedAt": "r86400"}
+        return await trigger_workflow(mock_workflows.JOB_SEARCH_URL, payload)
+    boards = job_boards.parse_boards(settings.job_boards)
+    found = await asyncio.to_thread(
+        job_boards.search, boards, keyword, location, BOARD_JOBS_PER_SEARCH
+    )
+    data = {"source": "job_boards", "found": found["total"], "boards": found["boards"]}
+    if boards and not any(board["ok"] for board in found["boards"]):
+        return {"status": 502, "data": data}
+    data["saved"] = await asyncio.to_thread(save_board_jobs, found["jobs"])
+    return {"status": 200, "data": data}
 
 # --- Flask Routes ---
 
@@ -205,8 +247,6 @@ def trigger():
     try:
         keyword = request.form.get("keyword", "")
         location = request.form.get("location", "")
-        publishedAt = "r86400"  # Constant
-        search_url = job_search_webhook()
         match_url = resume_match_webhook()
 
         if "resume" not in request.files:
@@ -219,12 +259,7 @@ def trigger():
             return jsonify({"error": "Resume seems empty or could not be read."}), 400
 
         async def run_workflows_sequentially():
-            payload1 = {
-                "keyword": [keyword],
-                "location": location,
-                "publishedAt": publishedAt,
-            }
-            result1 = await trigger_workflow(search_url, payload1)
+            result1 = await search_jobs(keyword, location)
             if result1["status"] != 200:
                 return {"message": "Job search workflow failed", "results": [result1]}
 
@@ -247,6 +282,8 @@ def trigger():
 
     except MissingSettingError:
         raise
+    except job_boards.BoardConfigError as error:
+        return jsonify({"error": "CAREERPILOT_JOB_BOARDS is not valid", "details": str(error)}), 503
     except Exception as e:
         print(traceback.format_exc())
         return jsonify({"error": "Server error", "details": str(e)}), 500

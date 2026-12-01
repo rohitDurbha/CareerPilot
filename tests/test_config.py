@@ -81,9 +81,16 @@ def client(clean_env, tmp_path):
     return backend.app.test_client()
 
 
-@pytest.mark.parametrize("route", ["/trigger", "/upload_resume"])
-def test_workflow_routes_explain_missing_webhooks(client, route):
+@pytest.mark.parametrize(
+    "route, variable",
+    [
+        # /trigger finds jobs on the public boards, so only scoring needs a webhook.
+        ("/trigger", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK"),
+        ("/upload_resume", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK"),
+    ],
+)
+def test_workflow_routes_explain_missing_webhooks(client, route, variable):
     data = {"keyword": "data analyst", "resume": (io.BytesIO(b"%PDF-1.4"), "resume.pdf")}
     response = client.post(route, data=data, content_type="multipart/form-data")
     assert response.status_code == 503
-    assert "ACTIVEPIECES_JOB_SEARCH_WEBHOOK" in response.get_json()["details"]
+    assert variable in response.get_json()["details"]
