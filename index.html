@@ -27,8 +27,17 @@
     #dashboard-btn {display: none;margin-top:18px;width:100%;}
     @keyframes spin{to{transform:rotate(360deg)}}
     footer{margin-top:16px;color:#8fa2ff;font-size:.85rem}
+    .openings{margin-top:22px;border-top:1px solid #20306b;padding-top:16px}
+    .openings h2{margin:0 0 6px;font-size:1.1rem}
+    .openings-summary{margin:0 0 10px;color:var(--muted);font-size:.9rem}
+    .openings-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+    .opening{display:grid;gap:2px;padding:10px 12px;border:1px solid #26336b;border-radius:12px;background:#0f1430}
+    .opening-title{color:var(--text);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+    a.opening-title:hover{color:var(--accent);text-decoration:underline}
+    .opening-meta{color:#95a6ff;font-size:.85rem}
   </style>
   <script src="settings.js"></script>
+  <script src="job_openings.js"></script>
 </head>
 <body>
   <div class="wrap">
@@ -57,6 +66,10 @@
         <button id="dashboard-btn" onclick="goToDashboard()" type="button">Go to Dashboard</button>
         <p class="hint">We’ll store your inputs locally and POST to the backend. If an endpoint isn’t ready, we’ll fall back and still get you to the dashboard with pre-existing scrapped job entries.</p>
       </form>
+      <section id="openings" class="openings" hidden>
+        <h2>Live openings</h2>
+        <div id="openings-list"></div>
+      </section>
       <footer>CareerPilot MVP • HTML/CSS/JS + Flask + MongoDB</footer>
     </div>
   </div>
@@ -73,6 +86,10 @@
       const keyword = $("#role").value.trim();
       const location = $("#yoe").value.trim();
       const resumeFile = $("#resume").files[0];
+
+      // Real postings from public job boards load next to the resume match.
+      $("#openings").hidden = false;
+      CareerPilotOpenings.load($("#openings-list"), keyword, location);
 
       const formData = new FormData();
       formData.append("keyword", keyword);
