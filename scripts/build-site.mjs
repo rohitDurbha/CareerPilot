@@ -58,7 +58,7 @@ const ROOM_NOTICE = `<!doctype html>
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const page of ['index.html', 'dashboard.html', 'job_openings.js']) {
+for (const page of ['index.html', 'dashboard.html', 'job_openings.js', 'job_scores.js']) {
   copyFileSync(join(project, page), join(out, page));
 }
 const prelude =

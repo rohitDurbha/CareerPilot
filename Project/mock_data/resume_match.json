@@ -4,20 +4,60 @@
     {
       "jobId": "mock-1001",
       "resumeScore": 91,
-      "matchedSkills": ["SQL", "Python", "dashboards", "reporting"],
-      "missingSkills": ["A/B testing"]
+      "matchedSkills": [
+        "SQL",
+        "Python",
+        "dashboards",
+        "reporting"
+      ],
+      "missingSkills": [
+        "A/B testing"
+      ],
+      "scoreBreakdown": {
+        "skills": 95,
+        "experience": 88,
+        "education": 85
+      },
+      "scoreSummary": "Strong SQL, Python and reporting work, with no A/B testing shown yet.",
+      "scoredBy": "sample"
     },
     {
       "jobId": "mock-1002",
       "resumeScore": 78,
-      "matchedSkills": ["SQL", "Tableau"],
-      "missingSkills": ["dbt", "healthcare data"]
+      "matchedSkills": [
+        "SQL",
+        "Tableau"
+      ],
+      "missingSkills": [
+        "dbt",
+        "healthcare data"
+      ],
+      "scoreBreakdown": {
+        "skills": 75,
+        "experience": 82,
+        "education": 80
+      },
+      "scoreSummary": "Tableau and SQL fit well, but dbt and healthcare data are missing.",
+      "scoredBy": "sample"
     },
     {
       "jobId": "mock-1003",
       "resumeScore": 64,
-      "matchedSkills": ["Python", "SQL"],
-      "missingSkills": ["Airflow", "Snowflake"]
+      "matchedSkills": [
+        "Python",
+        "SQL"
+      ],
+      "missingSkills": [
+        "Airflow",
+        "Snowflake"
+      ],
+      "scoreBreakdown": {
+        "skills": 60,
+        "experience": 65,
+        "education": 75
+      },
+      "scoreSummary": "Python and SQL carry over, while Airflow and Snowflake are not on the resume.",
+      "scoredBy": "sample"
     }
   ]
 }

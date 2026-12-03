@@ -24,8 +24,8 @@ def test_default_share_fits_two_interviews_a_day_under_the_published_limits():
     assert caps.tts_requests * per_day <= tts["rpd"] * gb.SAFETY_SHARE
     # Characters are turned into tokens at a pessimistic three per token.
     assert caps.tts_characters / gb.TTS_CHARS_PER_TOKEN * per_day <= tts["tpd"] * gb.SAFETY_SHARE
-    assert caps.llm_tokens * per_day <= llm["tpd"] * gb.SAFETY_SHARE
-    assert caps.llm_requests * per_day <= llm["rpd"] * gb.SAFETY_SHARE
+    assert caps.llm_tokens * per_day <= llm["tpd"] * gb.LLM_SHARE
+    assert caps.llm_requests * per_day <= llm["rpd"] * gb.LLM_SHARE
     assert caps.stt_audio_seconds <= stt["audio_seconds_per_hour"]
     assert caps.stt_audio_seconds * per_day <= stt["audio_seconds_per_day"]
     assert caps.tts_requests_per_minute < tts["rpm"]
@@ -67,7 +67,7 @@ def test_usage_is_counted_per_model_and_reported():
     assert (usage.stt_requests, usage.stt_audio_seconds) == (1, 4.5)
     assert (usage.tts_requests, usage.tts_characters) == (1, 150)
     summary = budget.summary()
-    assert "openai/gpt-oss-20b 1/400 requests, 900 prompt and 80 completion tokens" in summary
+    assert "openai/gpt-oss-20b 1/250 requests, 900 prompt and 80 completion tokens" in summary
     assert "canopylabs/orpheus-v1-english 1/40 requests, 150/4320 characters" in summary
 
 
@@ -144,3 +144,11 @@ def test_interviewer_models_build_with_the_groq_plugin(monkeypatch):
     assert models["llm"].model == gb.LLM_MODEL
     assert models["stt"].model == gb.STT_MODEL
     assert type(models["tts"]).__name__ == "StreamAdapter"
+
+
+def test_interviews_and_resume_scoring_share_gpt_oss_inside_the_safety_margin():
+    import resume_scoring
+
+    assert gb.LLM_MODEL == resume_scoring.MODEL
+    assert gb.PUBLISHED_LIMITS[gb.LLM_MODEL] == resume_scoring.PUBLISHED_LIMITS
+    assert gb.LLM_SHARE + resume_scoring.DAILY_SHARE <= gb.SAFETY_SHARE

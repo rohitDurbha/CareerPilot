@@ -41,7 +41,7 @@ jobs:
       # The backend leaves mock mode only when all three of these are saved.
       MONGO_URI: ${{ secrets.MONGO_URI }}
       ACTIVEPIECES_JOB_SEARCH_WEBHOOK: ${{ secrets.ACTIVEPIECES_JOB_SEARCH_WEBHOOK }}
-      ACTIVEPIECES_RESUME_MATCH_WEBHOOK: ${{ secrets.ACTIVEPIECES_RESUME_MATCH_WEBHOOK }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 

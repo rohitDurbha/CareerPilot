@@ -13,6 +13,7 @@ from pymongo import MongoClient, UpdateOne
 
 import job_boards
 import mock_workflows
+import resume_scoring
 from config import MissingSettingError, load_settings, service_status
 
 # --- Configuration and clients ---
@@ -49,10 +50,20 @@ def job_search_webhook():
     return settings.require("job_search_webhook", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK")
 
 
-def resume_match_webhook():
+def groq_api_key():
+    """The Groq key that scores resumes. Mock mode replays sample scores instead."""
     if settings.mock_mode:
-        return mock_workflows.RESUME_MATCH_URL
-    return settings.require("resume_match_webhook", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK")
+        return ""
+    return settings.require("groq_api_key", "GROQ_API_KEY")
+
+
+def usage_collection():
+    """Daily Groq usage for resume scoring, next to the jobs in MongoDB."""
+    return jobs_collection().database["groq_usage"]
+
+
+# Tokens sent to Groq in the last minute by this warm function instance.
+scoring_window = resume_scoring.MinuteWindow()
 
 # --- Flask and CORS initialization ---
 
@@ -126,24 +137,65 @@ def save_board_jobs(jobs, now=None):
 
 
 async def search_jobs(keyword, location):
-    """Find jobs for /trigger and return a result shaped like a workflow call.
+    """Find jobs for /trigger and return a workflow style result and the jobs.
 
     Mock mode replays the sample job search. Live mode reads the public job
     boards in place of the old Apify LinkedIn search and saves the matches to
-    MongoDB, where the resume match workflow scores them.
+    MongoDB, where score_resume scores them.
     """
     if settings.mock_mode:
         payload = {"keyword": [keyword], "location": location, "publishedAt": "r86400"}
-        return await trigger_workflow(mock_workflows.JOB_SEARCH_URL, payload)
+        return await trigger_workflow(mock_workflows.JOB_SEARCH_URL, payload), []
     boards = job_boards.parse_boards(settings.job_boards)
     found = await asyncio.to_thread(
         job_boards.search, boards, keyword, location, BOARD_JOBS_PER_SEARCH
     )
     data = {"source": "job_boards", "found": found["total"], "boards": found["boards"]}
     if boards and not any(board["ok"] for board in found["boards"]):
-        return {"status": 502, "data": data}
+        return {"status": 502, "data": data}, []
     data["saved"] = await asyncio.to_thread(save_board_jobs, found["jobs"])
-    return {"status": 200, "data": data}
+    return {"status": 200, "data": data}, found["jobs"]
+
+
+def save_scores(scores):
+    """Write each job's score and breakdown onto its saved job by jobId."""
+    if not scores:
+        return 0
+    operations = [
+        UpdateOne({"jobId": score["jobId"]}, {"$set": {k: v for k, v in score.items() if k != "jobId"}})
+        for score in scores
+    ]
+    result = jobs_collection().bulk_write(operations, ordered=False)
+    return result.modified_count
+
+
+def run_scoring(resume_text, jobs, api_key):
+    outcome = resume_scoring.score_jobs(
+        resume_text,
+        jobs,
+        api_key,
+        ledger=resume_scoring.MongoLedger(usage_collection()),
+        window=scoring_window,
+    )
+    outcome["saved"] = save_scores(outcome["scores"])
+    return outcome
+
+
+async def score_resume(resume_text, jobs, api_key):
+    """Score the resume against the searched jobs on the Groq free tier.
+
+    Mock mode replays the sample scores. Live mode scores the first few jobs
+    with Groq and saves each score with its breakdown. Scoring that stops at a
+    free tier limit still succeeds for the jobs it did score.
+    """
+    if settings.mock_mode:
+        return await trigger_workflow(mock_workflows.RESUME_MATCH_URL, {"resume_text": resume_text})
+    outcome = await asyncio.to_thread(run_scoring, resume_text, jobs, api_key)
+    data = {"source": "groq", **{k: v for k, v in outcome.items() if k != "scores"}}
+    data["scored"] = len(outcome["scores"])
+    data["scores"] = outcome["scores"]
+    failed = jobs and not outcome["scores"]
+    return {"status": 502 if failed else 200, "data": data}
 
 # --- Flask Routes ---
 
@@ -247,7 +299,7 @@ def trigger():
     try:
         keyword = request.form.get("keyword", "")
         location = request.form.get("location", "")
-        match_url = resume_match_webhook()
+        api_key = groq_api_key()
 
         if "resume" not in request.files:
             return jsonify({"error": "Resume file missing"}), 400
@@ -259,12 +311,11 @@ def trigger():
             return jsonify({"error": "Resume seems empty or could not be read."}), 400
 
         async def run_workflows_sequentially():
-            result1 = await search_jobs(keyword, location)
+            result1, jobs = await search_jobs(keyword, location)
             if result1["status"] != 200:
                 return {"message": "Job search workflow failed", "results": [result1]}
 
-            payload2 = {"resume_text": resume_text}
-            result2 = await trigger_workflow(match_url, payload2)
+            result2 = await score_resume(resume_text, jobs, api_key)
             if result2["status"] != 200:
                 return {
                     "message": "Resume match workflow failed",

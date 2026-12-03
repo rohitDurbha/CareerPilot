@@ -44,6 +44,9 @@ TTS_CHARS_PER_TOKEN = 3
 # Use only this much of each published limit, to leave room for the daily key
 # check and for limits that are lower on the free tier.
 SAFETY_SHARE = 0.8
+# GPT-OSS 20B also scores resumes on the backend (Project/resume_scoring.py),
+# which takes 30% of its daily limits, so the interviews keep 50%.
+LLM_SHARE = 0.5
 # Start the closing line once any budget is this full.
 WRAP_UP_AT = 0.75
 # A completion cap that fits one or two spoken sentences plus low effort reasoning.
@@ -73,15 +76,15 @@ class Caps:
 
     @classmethod
     def for_share(cls, per_day: int) -> "Caps":
-        def share(value):
-            return math.floor(value * SAFETY_SHARE / per_day)
+        def share(value, part=SAFETY_SHARE):
+            return math.floor(value * part / per_day)
 
         llm = PUBLISHED_LIMITS[LLM_MODEL]
         stt = PUBLISHED_LIMITS[STT_MODEL]
         tts = PUBLISHED_LIMITS[TTS_MODEL]
         return cls(
-            llm_requests=share(llm["rpd"]),
-            llm_tokens=share(llm["tpd"]),
+            llm_requests=share(llm["rpd"], LLM_SHARE),
+            llm_tokens=share(llm["tpd"], LLM_SHARE),
             stt_requests=share(stt["rpd"]),
             stt_audio_seconds=min(share(stt["audio_seconds_per_day"]), stt["audio_seconds_per_hour"] * SAFETY_SHARE),
             tts_requests=share(tts["rpd"]),

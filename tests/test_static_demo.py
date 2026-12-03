@@ -26,7 +26,7 @@ def _load(path, name):
 def recorder(monkeypatch):
     for name in ("CAREERPILOT_MOCK", "MONGO_URI", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ACTIVEPIECES_RESUME_MATCH_WEBHOOK", "https://example.test/real-hook")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_real_key_must_not_leak")
     # The recorder points config at a missing .env file; put it back afterwards.
     monkeypatch.setattr(config, "ENV_FILE", config.ENV_FILE)
     module = _load(ROOT / "scripts" / "record_demo_api.py", "record_demo_api")
@@ -60,7 +60,7 @@ def test_recorder_covers_every_call_the_pages_make(recorded):
 
 def test_recorder_never_writes_a_real_setting(recorded):
     text = recorded.read_text(encoding="utf-8")
-    assert "example.test/real-hook" not in text
+    assert "gsk_real_key_must_not_leak" not in text
     assert "mongodb+srv" not in text and "mongodb://" not in text
 
 
@@ -83,6 +83,7 @@ def test_static_build_carries_the_recordings_and_a_room_notice(tmp_path, recorde
         "dashboard.html",
         "index.html",
         "job_openings.js",
+        "job_scores.js",
         "rooms/test-room/index.html",
         "settings.js",
     ]
@@ -148,6 +149,7 @@ PAGES = "https://rohitdurbha.github.io/CareerPilot"
 
 def _static_answers(settings_body):
     return {
+        PAGES + "/job_scores.js": (200, "root.CareerPilotScores = api;"),
         PAGES + "/": (200, '<script src="settings.js"></script>'),
         PAGES + "/dashboard.html": (200, "CareerPilot.api('/latest_jobs')"),
         PAGES + "/settings.js": (200, settings_body),

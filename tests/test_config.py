@@ -19,7 +19,7 @@ SETTING_NAMES = (
     "MONGO_DB",
     "MONGO_COLLECTION",
     "ACTIVEPIECES_JOB_SEARCH_WEBHOOK",
-    "ACTIVEPIECES_RESUME_MATCH_WEBHOOK",
+    "GROQ_API_KEY",
     "CAREERPILOT_MOCK",
     "CAREERPILOT_ALLOWED_ORIGINS",
     "PORT",
@@ -68,8 +68,8 @@ def test_environment_wins_over_env_file(clean_env, tmp_path):
 
 def test_require_names_the_missing_variable(clean_env, tmp_path):
     settings = config.load_settings(env_file=tmp_path / "missing.env")
-    with pytest.raises(config.MissingSettingError, match="ACTIVEPIECES_RESUME_MATCH_WEBHOOK"):
-        settings.require("resume_match_webhook", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK")
+    with pytest.raises(config.MissingSettingError, match="GROQ_API_KEY"):
+        settings.require("groq_api_key", "GROQ_API_KEY")
 
 
 @pytest.fixture
@@ -84,8 +84,8 @@ def client(clean_env, tmp_path):
 @pytest.mark.parametrize(
     "route, variable",
     [
-        # /trigger finds jobs on the public boards, so only scoring needs a webhook.
-        ("/trigger", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK"),
+        # /trigger finds jobs on the public boards and scores them with Groq.
+        ("/trigger", "GROQ_API_KEY"),
         ("/upload_resume", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK"),
     ],
 )

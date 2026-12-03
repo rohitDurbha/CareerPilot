@@ -1,7 +1,7 @@
 """Shared fixtures for the Flask backend tests.
 
 The backend is imported fresh for every test with fake webhook URLs and a
-stand-in PDF reader, so no test talks to Activepieces, MongoDB or LiveKit.
+stand-in PDF reader, so no test talks to Activepieces, Groq, MongoDB or LiveKit.
 """
 
 import importlib
@@ -18,7 +18,7 @@ if str(PROJECT) not in sys.path:
 import config  # noqa: E402
 
 SEARCH_URL = "https://example.test/job-search"
-MATCH_URL = "https://example.test/resume-match"
+GROQ_KEY = "gsk_test_not_a_real_key"
 
 
 class FakePage:
@@ -47,7 +47,7 @@ def backend(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.delenv("CAREERPILOT_MOCK", raising=False)
     monkeypatch.setenv("ACTIVEPIECES_JOB_SEARCH_WEBHOOK", SEARCH_URL)
-    monkeypatch.setenv("ACTIVEPIECES_RESUME_MATCH_WEBHOOK", MATCH_URL)
+    monkeypatch.setenv("GROQ_API_KEY", GROQ_KEY)
     return _fresh_backend(monkeypatch)
 
 
@@ -57,5 +57,5 @@ def mock_backend(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.setenv("CAREERPILOT_MOCK", "1")
     monkeypatch.delenv("ACTIVEPIECES_JOB_SEARCH_WEBHOOK", raising=False)
-    monkeypatch.delenv("ACTIVEPIECES_RESUME_MATCH_WEBHOOK", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     return _fresh_backend(monkeypatch)

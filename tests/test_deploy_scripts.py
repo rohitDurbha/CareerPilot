@@ -55,6 +55,7 @@ def _site_answers(meet_url=MEET):
         SITE + "/": (200, '<script src="settings.js"></script>'),
         SITE + "/dashboard.html": (200, "fetch(latest_jobs)"),
         SITE + "/job_openings.js": (200, "root.CareerPilotOpenings = api;"),
+        SITE + "/job_scores.js": (200, "root.CareerPilotScores = api;"),
         SITE + "/settings.js": (200, settings),
         SITE + "/api/": (200, "Backend is running"),
         SITE + "/api/latest_jobs": (200, '{"count": 1, "jobs": [{}]}'),
@@ -149,7 +150,7 @@ def _backend_flags(env):
 LIVE_SECRETS = {
     "MONGO_URI": "mongodb+srv://u:p a$s@cluster.example.net/?w=majority",
     "ACTIVEPIECES_JOB_SEARCH_WEBHOOK": "https://cloud.activepieces.com/api/v1/webhooks/a",
-    "ACTIVEPIECES_RESUME_MATCH_WEBHOOK": "https://cloud.activepieces.com/api/v1/webhooks/b",
+    "GROQ_API_KEY": "gsk_example key=with symbols",
 }
 
 
@@ -159,7 +160,7 @@ def test_backend_stays_in_mock_mode_without_secrets():
 
 def test_backend_stays_in_mock_mode_when_one_secret_is_missing():
     env = dict(LIVE_SECRETS)
-    del env["ACTIVEPIECES_RESUME_MATCH_WEBHOOK"]
+    del env["GROQ_API_KEY"]
     mode, flags = _backend_flags(env)
     assert mode == "mock"
     assert flags[-2:] == ["--env", "CAREERPILOT_MOCK=1"]
@@ -171,7 +172,7 @@ def test_backend_goes_live_with_all_three_secrets_kept_intact():
     assert flags == [
         "--env", "MONGO_URI=" + LIVE_SECRETS["MONGO_URI"],
         "--env", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK=" + LIVE_SECRETS["ACTIVEPIECES_JOB_SEARCH_WEBHOOK"],
-        "--env", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK=" + LIVE_SECRETS["ACTIVEPIECES_RESUME_MATCH_WEBHOOK"],
+        "--env", "GROQ_API_KEY=" + LIVE_SECRETS["GROQ_API_KEY"],
         "--env", "MONGO_DB=careers",
         "--env", "CAREERPILOT_MOCK=0",
     ]

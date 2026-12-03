@@ -118,6 +118,7 @@ def test_built_site_calls_the_function_on_the_same_site(tmp_path):
         "dashboard.html",
         "index.html",
         "job_openings.js",
+        "job_scores.js",
         "settings.js",
     ]
     assert _urls(out / "settings.js") == {

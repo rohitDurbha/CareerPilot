@@ -57,7 +57,7 @@ REQUESTS = [
 
 def load_mock_backend():
     os.environ["CAREERPILOT_MOCK"] = "1"
-    for name in ("ACTIVEPIECES_JOB_SEARCH_WEBHOOK", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK", "MONGO_URI"):
+    for name in ("ACTIVEPIECES_JOB_SEARCH_WEBHOOK", "GROQ_API_KEY", "MONGO_URI"):
         os.environ.pop(name, None)
     if str(PROJECT) not in sys.path:
         sys.path.insert(0, str(PROJECT))

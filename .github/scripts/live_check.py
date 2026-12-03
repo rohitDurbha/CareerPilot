@@ -55,6 +55,7 @@ CHECKS = [
     ("search page", "/", lambda s, b: s == 200 and "settings.js" in b),
     ("dashboard page", "/dashboard.html", lambda s, b: s == 200 and "latest_jobs" in b),
     ("openings script", "/job_openings.js", lambda s, b: s == 200 and "CareerPilotOpenings" in b),
+    ("scores script", "/job_scores.js", lambda s, b: s == 200 and "CareerPilotScores" in b),
     ("hosted settings", "/settings.js", lambda s, b: s == 200 and '"apiUrl":"/api"' in b),
     ("backend", "/api/", lambda s, b: s == 200 and "Backend is running" in b),
     ("sample jobs", "/api/latest_jobs", lambda s, b: s == 200 and jobs_listed(b)),
@@ -98,6 +99,7 @@ MEET_CHECKS = [
 STATIC_CHECKS = [
     ("search page", "/", lambda s, b: s == 200 and "settings.js" in b),
     ("dashboard page", "/dashboard.html", lambda s, b: s == 200 and "latest_jobs" in b),
+    ("scores script", "/job_scores.js", lambda s, b: s == 200 and "CareerPilotScores" in b),
     (
         "recorded backend",
         "/settings.js",

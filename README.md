@@ -75,7 +75,7 @@ Every mock response carries `"mock": true` so it is easy to tell sample data fro
 
 **Real jobs from public job boards**
 
-`GET /job_boards?keyword=data&location=remote&limit=20` (or `/api/job_boards` on the hosted demo) searches the public Greenhouse, Lever and Ashby job board APIs, which list every open role a company posts as JSON with no key and no scraping. They replace the old LinkedIn crawler, which broke LinkedIn's terms. `Project/job_boards.py` asks every board at once, keeps jobs whose title holds every keyword word and whose location contains the location (`remote` also matches jobs marked remote), and returns them newest first in the same shape as the sample jobs, with descriptions cut to 4,000 characters. A board that fails is listed under `boards` with its error and never stops the search. The boards come from `CAREERPILOT_JOB_BOARDS`, described in `Project/.env.example`, and the route works the same in mock and live mode because it needs no account. In live mode `/trigger` uses the same search in place of the old Apify job search webhook. It saves up to 50 matching board jobs to MongoDB with `jobId` as the key, so a repeat search updates jobs instead of adding copies, stamps them with the search time that `/latest_jobs` sorts on, and then calls the resume match webhook to score them. When the search form on `index.html` is sent, `Project/job_openings.js` lists up to ten of these openings under the form with a link to each posting.
+`GET /job_boards?keyword=data&location=remote&limit=20` (or `/api/job_boards` on the hosted demo) searches the public Greenhouse, Lever and Ashby job board APIs, which list every open role a company posts as JSON with no key and no scraping. They replace the old LinkedIn crawler, which broke LinkedIn's terms. `Project/job_boards.py` asks every board at once, keeps jobs whose title holds every keyword word and whose location contains the location (`remote` also matches jobs marked remote), and returns them newest first in the same shape as the sample jobs, with descriptions cut to 4,000 characters. A board that fails is listed under `boards` with its error and never stops the search. The boards come from `CAREERPILOT_JOB_BOARDS`, described in `Project/.env.example`, and the route works the same in mock and live mode because it needs no account. In live mode `/trigger` uses the same search in place of the old Apify job search webhook. It saves up to 50 matching board jobs to MongoDB with `jobId` as the key, so a repeat search updates jobs instead of adding copies, stamps them with the search time that `/latest_jobs` sorts on, and then scores the first six of them against the resume with Groq (see Resume scoring below). When the search form on `index.html` is sent, `Project/job_openings.js` lists up to ten of these openings under the form with a link to each posting.
 
 **Running the backend on a host**
 
@@ -102,20 +102,34 @@ The hosted backend reads the same settings as `Project/.env.example`, passed in 
 | --- | --- |
 | `MONGO_URI` | Connection string of the MongoDB Atlas cluster that holds the scored jobs. A free M0 cluster is enough. In Atlas, allow access from anywhere (`0.0.0.0/0`), because Vercel functions have no fixed address. |
 | `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | Webhook URL of the Activepieces flow that `/upload_resume` posts to. Job searches from `/trigger` use the public job boards instead. |
-| `ACTIVEPIECES_RESUME_MATCH_WEBHOOK` | Webhook URL of the Activepieces flow that scores the resume against those jobs. |
+| `GROQ_API_KEY` | Groq key that scores the resume against those jobs. The same secret runs the daily key check. |
 | `MONGO_DB`, `MONGO_COLLECTION` | Optional database and collection names, defaulting to `scrapped_jobs` and `Careerpilot`. |
 
 The backend leaves mock mode only when the first three are all saved, so a half finished setup keeps showing the sample jobs instead of a broken page.
 
-`GET /health` (or `/api/health` on the hosted demo) reports whether the backend is in mock or live mode, which of MongoDB and the two Activepieces webhooks are configured, and `missing`, the variables live mode still needs. It only answers yes or no for each service and never shows a connection string or webhook address. MongoDB counts as configured once `MONGO_URI` points somewhere other than the local default. The live check fails when `ready` is false.
+`GET /health` (or `/api/health` on the hosted demo) reports whether the backend is in mock or live mode, which of MongoDB, the Activepieces webhook and the Groq key are configured, and `missing`, the variables live mode still needs. It only answers yes or no for each service and never shows a connection string, webhook address or key. MongoDB counts as configured once `MONGO_URI` points somewhere other than the local default. The live check fails when `ready` is false.
+
+**Resume scoring**
+
+In live mode `/trigger` scores the resume against the jobs it just saved with Groq `openai/gpt-oss-20b`, replacing the old Activepieces resume match webhook. `Project/resume_scoring.py` asks the model for three parts of the fit from 0 to 100 and works out the overall `resumeScore` from fixed weights, so the breakdown always adds up to the number shown.
+
+| Part | Weight | What it measures |
+| --- | --- | --- |
+| Skills | 50% | Required skills the resume shows |
+| Experience | 35% | How close past work is to the job's duties and level |
+| Education | 15% | Degrees, coursework or certifications the job asks for |
+
+Each scored job gets `resumeScore`, `scoreBreakdown`, up to six `matchedSkills` and `missingSkills`, and a one sentence `scoreSummary`, saved on the job in MongoDB. The dashboard shows them under each score. The sample scores in mock mode follow the same weights.
+
+Scoring stays inside the Groq free tier. The resume is cut to 3,500 characters and each description to 800, three jobs go in one request with output capped at 700 tokens and low reasoning effort, and one search scores at most six jobs in two requests, about 6,100 tokens at worst, which is under 80% of the 8K tokens a minute. Scoring may use 30% of the model's daily limits, which is 300 requests and 60,000 tokens or about nine searches a day, and the mock interviews keep 50%. The day's usage is counted in a `groq_usage` collection next to the jobs, so every serverless call sees the same total. When the share is used up, or Groq answers 429, scoring stops for that search without retrying and the jobs stay unscored. Every request prints its prompt, completion and total tokens and the day's running total to the function log.
 
 **LLM keys and free tier limits**
 
 `.github/workflows/key-check.yml` sends one short prompt a day to each provider with the `GROQ_API_KEY` and `GEMINI_API_KEY` secrets, and logs the tokens each one counted. Both keys are on free tiers.
 
-| Provider | Model | Free tier limits (checked November 25, 2026) |
+| Provider | Model | Free tier limits (checked December 3, 2026) |
 | --- | --- | --- |
-| Groq | `openai/gpt-oss-20b` | 30 requests and 8K tokens a minute, 1K requests and 200K tokens a day |
+| Groq | `openai/gpt-oss-20b`, for resume scoring, the interviewer and the key check | 30 requests and 8K tokens a minute, 1K requests and 200K tokens a day |
 | Gemini | `gemini-3.5-flash-lite` (2.5 Flash-Lite is closed to new users) | Shown only in the Google AI Studio dashboard for each key |
 
 **Backend and interview room addresses**

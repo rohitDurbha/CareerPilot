@@ -50,7 +50,8 @@ class Settings:
     mongo_db: str
     mongo_collection: str
     job_search_webhook: str
-    resume_match_webhook: str
+    # Groq key that scores resumes against jobs (Project/resume_scoring.py).
+    groq_api_key: str
     mock_mode: bool = False
     allowed_origins: tuple = LOCAL_ORIGINS
     port: int = DEFAULT_PORT
@@ -98,7 +99,7 @@ def load_settings(env_file=None):
         mongo_db=_read("MONGO_DB", DEFAULT_MONGO_DB),
         mongo_collection=_read("MONGO_COLLECTION", DEFAULT_MONGO_COLLECTION),
         job_search_webhook=_read("ACTIVEPIECES_JOB_SEARCH_WEBHOOK"),
-        resume_match_webhook=_read("ACTIVEPIECES_RESUME_MATCH_WEBHOOK"),
+        groq_api_key=_read("GROQ_API_KEY"),
         mock_mode=_read_flag("CAREERPILOT_MOCK"),
         allowed_origins=_read_origins("CAREERPILOT_ALLOWED_ORIGINS"),
         port=_read_port("PORT"),
@@ -110,7 +111,7 @@ def load_settings(env_file=None):
 SERVICES = (
     ("mongodb", "MONGO_URI"),
     ("job_search_webhook", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK"),
-    ("resume_match_webhook", "ACTIVEPIECES_RESUME_MATCH_WEBHOOK"),
+    ("resume_scoring", "GROQ_API_KEY"),
 )
 
 
@@ -124,7 +125,7 @@ def service_status(settings):
     configured = {
         "mongodb": settings.mongo_uri != DEFAULT_MONGO_URI,
         "job_search_webhook": bool(settings.job_search_webhook),
-        "resume_match_webhook": bool(settings.resume_match_webhook),
+        "resume_scoring": bool(settings.groq_api_key),
     }
     needed = not settings.mock_mode
     missing = [env for name, env in SERVICES if needed and not configured[name]]

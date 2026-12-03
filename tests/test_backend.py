@@ -3,17 +3,32 @@
 import io
 from types import SimpleNamespace
 
-from conftest import MATCH_URL, PROJECT, FakeReader
+from conftest import GROQ_KEY, PROJECT, FakeReader
 
 
-def stub_workflows(monkeypatch, backend, statuses):
+def stub_groq(monkeypatch, status=200, scores=None):
+    """Answer every Groq request with ``scores`` (or an error status)."""
+    import json
+
+    import resume_scoring
+
     calls = []
 
-    async def fake_trigger(url, payload):
-        calls.append((url, payload))
-        return {"status": statuses[url], "data": {"ok": statuses[url] == 200}}
+    def fake_call(api_key, messages):
+        calls.append((api_key, messages))
+        if status != 200:
+            raise resume_scoring.ScoringError(f"Groq answered {status}", status=status)
+        body = scores
+        if body is None:
+            ids = [json.loads(line)["jobId"] for line in messages[1]["content"].splitlines() if line.startswith("{")]
+            body = [
+                {"jobId": job_id, "skills": 80, "experience": 70, "education": 60,
+                 "matchedSkills": ["SQL"], "missingSkills": ["dbt"], "summary": "Close fit."}
+                for job_id in ids
+            ]
+        return json.dumps({"scores": body}), {"prompt_tokens": 900, "completion_tokens": 200, "total_tokens": 1100}
 
-    monkeypatch.setattr(backend, "trigger_workflow", fake_trigger)
+    monkeypatch.setattr(resume_scoring, "call_groq", fake_call)
     return calls
 
 
@@ -40,14 +55,24 @@ def test_backend_does_not_import_supabase():
 
 
 class FakeCollection:
-    """Stands in for the MongoDB collection and keeps every upsert it is sent."""
+    """Stands in for the MongoDB collections and keeps every write it is sent."""
 
     def __init__(self):
         self.operations = []
+        self.usage = {}
 
     def bulk_write(self, operations, ordered=True):
         self.operations.extend(operations)
-        return SimpleNamespace(upserted_count=len(operations), modified_count=0)
+        upserts = sum(1 for op in operations if op._upsert)
+        return SimpleNamespace(upserted_count=upserts, modified_count=len(operations) - upserts)
+
+    def find_one(self, query):
+        return self.usage.get(query["_id"])
+
+    def update_one(self, query, update, upsert=False):
+        doc = self.usage.setdefault(query["_id"], {"requests": 0, "tokens": 0})
+        for name, amount in update["$inc"].items():
+            doc[name] += amount
 
 
 BOARD_JOBS = {
@@ -77,34 +102,49 @@ def stub_boards(monkeypatch, backend, answer):
     monkeypatch.setattr(job_boards, "fetch_json", fetch)
     collection = FakeCollection()
     monkeypatch.setattr(backend, "jobs_collection", lambda: collection)
+    monkeypatch.setattr(backend, "usage_collection", lambda: collection)
+    monkeypatch.setattr(backend, "scoring_window", __import__("resume_scoring").MinuteWindow())
     return asked, collection
 
 
 def test_trigger_saves_board_jobs_then_scores_them(monkeypatch, backend):
-    calls = stub_workflows(monkeypatch, backend, {MATCH_URL: 200})
+    calls = stub_groq(monkeypatch)
     asked, collection = stub_boards(monkeypatch, backend, BOARD_JOBS)
     response = post_trigger(backend)
 
     assert response.status_code == 200
     body = response.get_json()
     assert body["message"] == "Both workflows succeeded"
-    search = body["results"][0]
+    search, scoring = body["results"]
     assert search["data"]["source"] == "job_boards"
     assert search["data"]["found"] == search["data"]["saved"] == 2
     assert asked == ["https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=false"]
-    # Only the resume match still goes to an Activepieces webhook.
-    assert [url for url, _ in calls] == [MATCH_URL]
-    assert "analytics" in calls[0][1]["resume_text"]
-    saved = [op._filter for op in collection.operations]
+    # Both jobs go to Groq in one request with the resume and the key.
+    assert len(calls) == 1 and calls[0][0] == GROQ_KEY
+    assert "analytics" in calls[0][1][1]["content"]
+    saved = [op._filter for op in collection.operations[:2]]
     assert saved == [{"jobId": "ashby-linear-1"}, {"jobId": "ashby-linear-2"}]
     update = collection.operations[0]._doc["$set"]
     assert update["jobTitle"] == "Data Analyst" and update["companyName"] == "Linear"
     assert update["lastUpdatedTime"].endswith("Z")
     assert collection.operations[0]._upsert is True
 
+    assert scoring["data"]["source"] == "groq"
+    assert scoring["data"]["scored"] == 2 and scoring["data"]["unscored"] == 0
+    score_ops = collection.operations[2:]
+    assert [op._filter for op in score_ops] == saved
+    scored = score_ops[0]._doc["$set"]
+    # 80 * 0.5 + 70 * 0.35 + 60 * 0.15 = 73.5, rounded half up.
+    assert scored["resumeScore"] == 74
+    assert scored["scoreBreakdown"] == {"skills": 80, "experience": 70, "education": 60}
+    assert scored["matchedSkills"] == ["SQL"] and scored["missingSkills"] == ["dbt"]
+    assert "jobId" not in scored and not score_ops[0]._upsert
+    # The day's Groq usage is counted in MongoDB for every serverless call.
+    assert list(collection.usage.values()) == [{"requests": 1, "tokens": 1100}]
+
 
 def test_trigger_no_longer_needs_the_job_search_webhook(monkeypatch, backend):
-    stub_workflows(monkeypatch, backend, {MATCH_URL: 200})
+    stub_groq(monkeypatch)
     stub_boards(monkeypatch, backend, BOARD_JOBS)
     import dataclasses
 
@@ -112,8 +152,8 @@ def test_trigger_no_longer_needs_the_job_search_webhook(monkeypatch, backend):
     assert post_trigger(backend).status_code == 200
 
 
-def test_unreachable_boards_skip_the_match_and_report_an_error(monkeypatch, backend):
-    calls = stub_workflows(monkeypatch, backend, {MATCH_URL: 200})
+def test_unreachable_boards_skip_scoring_and_report_an_error(monkeypatch, backend):
+    calls = stub_groq(monkeypatch)
     _, collection = stub_boards(monkeypatch, backend, OSError("down"))
     response = post_trigger(backend)
 
@@ -124,15 +164,33 @@ def test_unreachable_boards_skip_the_match_and_report_an_error(monkeypatch, back
     assert calls == [] and collection.operations == []
 
 
-def test_failed_resume_match_reports_an_error(monkeypatch, backend):
-    stub_workflows(monkeypatch, backend, {MATCH_URL: 404})
-    stub_boards(monkeypatch, backend, BOARD_JOBS)
+def test_groq_rate_limit_reports_an_error_without_retrying(monkeypatch, backend):
+    calls = stub_groq(monkeypatch, status=429)
+    _, collection = stub_boards(monkeypatch, backend, BOARD_JOBS)
     response = post_trigger(backend)
 
     assert response.status_code == 502
     body = response.get_json()
     assert body["message"] == "Resume match workflow failed"
-    assert [r["status"] for r in body["results"]] == [200, 404]
+    scoring = body["results"][1]["data"]
+    assert scoring["stopped"] == "rate_limited" and scoring["unscored"] == 2
+    assert len(calls) == 1
+    # The jobs are saved, but no score is written.
+    assert len(collection.operations) == 2
+
+
+def test_a_used_up_daily_share_stops_scoring_before_calling_groq(monkeypatch, backend):
+    import resume_scoring
+
+    calls = stub_groq(monkeypatch)
+    _, collection = stub_boards(monkeypatch, backend, BOARD_JOBS)
+    caps = resume_scoring.daily_caps()
+    collection.usage[resume_scoring.today()] = {"requests": 1, "tokens": caps["tokens"] - 100}
+    response = post_trigger(backend)
+
+    assert response.status_code == 502
+    assert response.get_json()["results"][1]["data"]["stopped"] == "daily_share"
+    assert calls == []
 
 
 def test_save_board_jobs_with_no_jobs_touches_nothing(monkeypatch, backend):
@@ -143,7 +201,7 @@ def test_save_board_jobs_with_no_jobs_touches_nothing(monkeypatch, backend):
 def test_trigger_explains_a_bad_board_setting(monkeypatch, backend):
     import dataclasses
 
-    stub_workflows(monkeypatch, backend, {MATCH_URL: 200})
+    stub_groq(monkeypatch)
     monkeypatch.setattr(backend, "settings", dataclasses.replace(backend.settings, job_boards="workday:x"))
     response = post_trigger(backend)
     assert response.status_code == 503
@@ -151,7 +209,7 @@ def test_trigger_explains_a_bad_board_setting(monkeypatch, backend):
 
 
 def test_trigger_needs_a_resume(monkeypatch, backend):
-    stub_workflows(monkeypatch, backend, {MATCH_URL: 200})
+    stub_groq(monkeypatch)
     response = backend.app.test_client().post(
         "/trigger", data={"keyword": "data analyst"}, content_type="multipart/form-data"
     )
@@ -159,7 +217,7 @@ def test_trigger_needs_a_resume(monkeypatch, backend):
 
 
 def test_unreadable_resume_is_rejected(monkeypatch, backend):
-    calls = stub_workflows(monkeypatch, backend, {MATCH_URL: 200})
+    calls = stub_groq(monkeypatch)
     monkeypatch.setattr(backend, "PdfReader", lambda f: FakeReader(f, text="   "))
     response = post_trigger(backend)
 
