@@ -68,8 +68,10 @@ Every session opens the live link first, adds anything broken here, and fixes th
 - [ ] 10. Rebuild the plain HTML dashboard and search pages as real Next.js pages that share components with the interview room.
   - [x] a. Add `/jobs` and `/dashboard` to the `meet` Next.js app. `meet/lib/jobs.ts` holds the typed score, breakdown and openings logic from `job_scores.js` and `job_openings.js`, `meet/lib/jobsClient.ts` makes the backend calls, and `meet/lib/JobCards.tsx` renders the scored job cards and live openings as React text so job board markup never runs. `meet/lib/CareerPilotNav.tsx` is one header shared by the search page, the dashboard and the room home, and Train now starts the interviewer and opens the room inside the same app. The pages scroll inside their own container because the room's global styles lock the body. Checked in Chromium at desktop and phone width against the mock backend, where the search succeeds, the dashboard lists all three sample jobs with their breakdowns, the last Train button can be scrolled to and opens the room, and there are no console errors.
   - [x] b. The deploy live check fetches `/jobs` and `/dashboard` from the hosted room.
-  - [ ] c. Confirm both pages work at https://careerpilot-meet.vercel.app/jobs and https://careerpilot-meet.vercel.app/dashboard, then send visitors of the plain pages there.
-  - [ ] d. Delete the plain HTML pages and their scripts once nothing links to them, and move the static GitHub Pages copy onto the Next.js pages.
+  - [ ] c. Confirm both pages work in a browser at https://careerpilot-meet.vercel.app/jobs and https://careerpilot-meet.vercel.app/dashboard.
+    - [x] `.github/scripts/browser_check.py` runs after the live check in the deploy. It opens both pages in headless Chromium at desktop and phone width, waits for the dashboard to list jobs fetched from the backend across origins, and fails on page errors, failed backend calls or a page wider than the screen. It never sends the search form, so it stays read only in live mode. Checked locally, where it passes against the mock backend and fails with the CORS error when the backend does not allow the room's address.
+    - [ ] The deploy run's browser check passes on the live room.
+  - [ ] d. Send visitors of the plain pages to the Next.js pages, then delete the plain HTML pages and their scripts once nothing links to them, and move the static GitHub Pages copy onto the Next.js pages.
 - [ ] 11. Tests, CI and a rewritten README.
 
 ## Needs Rohit

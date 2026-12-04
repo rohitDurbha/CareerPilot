@@ -69,12 +69,12 @@ export function DashboardClient() {
 
       {jobs.state === 'loading' && <p className={styles.muted}>Fetching your job matches…</p>}
       {jobs.state === 'failed' && (
-        <div className={styles.notice} role="alert">
+        <div className={styles.notice} role="alert" data-dashboard="error">
           Your job matches could not be loaded. Please try again in a moment.
         </div>
       )}
       {jobs.state === 'ready' && jobs.jobs.length === 0 && (
-        <div className={styles.card}>
+        <div className={styles.card} data-dashboard="empty">
           <p className={styles.status}>No matching jobs yet.</p>
           <p className={styles.muted}>
             Run a search from the <Link href="/jobs">job search page</Link> and your scored matches
@@ -83,7 +83,7 @@ export function DashboardClient() {
         </div>
       )}
       {jobs.state === 'ready' && jobs.jobs.length > 0 && (
-        <ul className={styles.jobs}>
+        <ul className={styles.jobs} data-dashboard="jobs">
           {jobs.jobs.map((job, index) => (
             <JobCard
               key={job.jobId || `${index}`}

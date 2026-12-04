@@ -122,3 +122,9 @@ jobs:
         run: |
           python .github/scripts/live_check.py "${{ steps.site.outputs.url }}" \
             --meet "${{ steps.meet.outputs.url }}"
+      - name: Install a browser for the page check
+        run: |
+          pip install playwright==1.63.0
+          python -m playwright install --with-deps chromium
+      - name: Check the Next.js pages in a browser
+        run: python .github/scripts/browser_check.py "${{ steps.meet.outputs.url }}"
