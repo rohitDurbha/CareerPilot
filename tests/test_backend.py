@@ -216,6 +216,24 @@ def test_trigger_needs_a_resume(monkeypatch, backend):
     assert response.status_code == 400
 
 
+def test_trigger_rejects_a_word_resume_with_a_clear_message(monkeypatch, backend):
+    # The real reader, so a .docx upload fails the way it does on the live site.
+    from PyPDF2 import PdfReader
+
+    calls = stub_groq(monkeypatch)
+    monkeypatch.setattr(backend, "PdfReader", PdfReader)
+    docx = io.BytesIO(b"PK\x03\x04 word/document.xml Jane Doe SQL Python")
+    response = backend.app.test_client().post(
+        "/trigger",
+        data={"keyword": "data analyst", "location": "Remote", "resume": (docx, "resume.docx")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"].startswith("Upload your resume as a PDF")
+    assert calls == []
+
+
 def test_unreadable_resume_is_rejected(monkeypatch, backend):
     calls = stub_groq(monkeypatch)
     monkeypatch.setattr(backend, "PdfReader", lambda f: FakeReader(f, text="   "))

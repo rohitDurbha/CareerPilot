@@ -199,6 +199,31 @@ async def score_resume(resume_text, jobs, api_key):
 
 # --- Flask Routes ---
 
+NOT_A_PDF = "Upload your resume as a PDF. This file could not be read as one."
+
+
+class ResumeNotReadable(Exception):
+    """The uploaded resume is not a PDF the reader can open."""
+
+
+def read_resume_text(resume_file):
+    """Return the text of an uploaded PDF resume.
+
+    A Word file or any other upload that is not a readable PDF raises
+    ResumeNotReadable, which the routes answer with a 400 instead of a 500.
+    """
+    try:
+        pdf_reader = PdfReader(resume_file)
+        return "\n".join([page.extract_text() or "" for page in pdf_reader.pages])
+    except Exception as error:
+        raise ResumeNotReadable(str(error)) from error
+
+
+@app.errorhandler(ResumeNotReadable)
+def resume_not_readable(error):
+    return jsonify({"error": NOT_A_PDF, "details": str(error)}), 400
+
+
 @app.route("/", methods=["GET"])
 def home():
     if settings.mock_mode:
@@ -220,9 +245,7 @@ def upload_resume():
             return jsonify({"error": "No resume uploaded"}), 400
         # This route has always posted to the same webhook as the job search.
         webhook = job_search_webhook()
-        resume_file = request.files["resume"]
-        pdf_reader = PdfReader(resume_file)
-        resume_text = "\n".join([page.extract_text() or "" for page in pdf_reader.pages])
+        resume_text = read_resume_text(request.files["resume"])
         if not resume_text.strip():
             return jsonify({"error": "Resume seems empty or could not be read."}), 400
 
@@ -232,7 +255,7 @@ def upload_resume():
         print(result["data"])
         return jsonify(result)
 
-    except MissingSettingError:
+    except (MissingSettingError, ResumeNotReadable):
         raise
     except Exception as e:
         print(traceback.format_exc())
@@ -304,9 +327,7 @@ def trigger():
         if "resume" not in request.files:
             return jsonify({"error": "Resume file missing"}), 400
 
-        resume_file = request.files["resume"]
-        pdf_reader = PdfReader(resume_file)
-        resume_text = "\n".join([page.extract_text() or "" for page in pdf_reader.pages])
+        resume_text = read_resume_text(request.files["resume"])
         if not resume_text.strip():
             return jsonify({"error": "Resume seems empty or could not be read."}), 400
 
@@ -331,7 +352,7 @@ def trigger():
         succeeded = all(r["status"] == 200 for r in outcome["results"]) and len(outcome["results"]) == 2
         return jsonify(outcome), (200 if succeeded else 502)
 
-    except MissingSettingError:
+    except (MissingSettingError, ResumeNotReadable):
         raise
     except job_boards.BoardConfigError as error:
         return jsonify({"error": "CAREERPILOT_JOB_BOARDS is not valid", "details": str(error)}), 503

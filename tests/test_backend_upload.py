@@ -77,7 +77,7 @@ def test_upload_rejects_a_resume_without_text(monkeypatch, backend):
     assert calls == []
 
 
-def test_upload_turns_a_broken_pdf_into_a_server_error(monkeypatch, backend):
+def test_upload_rejects_a_file_that_is_not_a_pdf(monkeypatch, backend):
     calls = stub_activepieces(monkeypatch, backend)
 
     def broken_reader(_file):
@@ -86,6 +86,7 @@ def test_upload_turns_a_broken_pdf_into_a_server_error(monkeypatch, backend):
     monkeypatch.setattr(backend, "PdfReader", broken_reader)
     response = post_resume(backend)
 
-    assert response.status_code == 500
+    assert response.status_code == 400
+    assert response.get_json()["error"] == backend.NOT_A_PDF
     assert response.get_json()["details"] == "not a PDF"
     assert calls == []
