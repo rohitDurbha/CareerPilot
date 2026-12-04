@@ -68,6 +68,8 @@ def _site_answers(meet_url=MEET):
         MEET + "/": (200, "<html>"),
         MEET + "/api/health": (200, '{"ok": true, "livekitConfigured": false}'),
         MEET + "/rooms/test-room": (200, "<html>"),
+        MEET + "/jobs": (200, '<input id="keyword" name="keyword"/>'),
+        MEET + "/dashboard": (200, "<h1>Your job matches</h1>"),
         MEET + "/avatars/interviewer.glb": (200, "glTF\x02\x00\x00\x00"),
     }
 
@@ -93,6 +95,14 @@ def test_live_check_fails_when_the_pages_point_at_another_room():
     answers = _site_answers(meet_url="http://localhost:3000")
     failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
     assert failed == ["room link"]
+
+
+def test_live_check_fails_when_the_room_pages_are_missing():
+    answers = _site_answers()
+    answers[MEET + "/jobs"] = (404, "This page could not be found.")
+    answers[MEET + "/dashboard"] = (200, "<html>an older room build</html>")
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    assert failed == ["room search", "room dashboard"]
 
 
 def test_live_check_fails_when_the_room_health_is_broken():

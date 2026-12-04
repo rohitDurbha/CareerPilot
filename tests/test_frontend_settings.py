@@ -73,3 +73,16 @@ def test_settings_join_addresses_and_paths():
         "hostedMeet": "https://meet.example.test/rooms/test-room",
         "hostedBase": "https://api.example.test",
     }
+
+
+def test_search_pages_only_offer_pdf_resumes():
+    # The backend reads resumes with a PDF reader, so offering Word files only
+    # led to a failed search.
+    pages = [
+        ROOT / "Project" / "index.html",
+        ROOT / "meet" / "app" / "jobs" / "SearchClient.tsx",
+    ]
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        assert 'accept=".pdf,application/pdf"' in text, page
+        assert ".docx" not in text, page

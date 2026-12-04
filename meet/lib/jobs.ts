@@ -1,0 +1,184 @@
+/**
+ * Job and score helpers shared by the Next.js search page, the dashboard and
+ * the interview room. They follow Project/job_scores.js and
+ * Project/job_openings.js, which the plain HTML pages still use.
+ *
+ * Job titles and descriptions come from other companies' job boards and the
+ * scores from a language model, so nothing here builds HTML and links are only
+ * kept when they are http or https.
+ */
+
+export interface ScoreBreakdown {
+  skills?: number | string | null;
+  experience?: number | string | null;
+  education?: number | string | null;
+}
+
+export interface Job {
+  jobId?: string;
+  jobTitle?: string;
+  job_title?: string;
+  companyName?: string;
+  company_name?: string;
+  location?: string;
+  job_location?: string;
+  jobDescription?: string;
+  job_description?: string;
+  companyUrl?: string;
+  url?: string;
+  publishedAt?: string;
+  resumeScore?: number | string | null;
+  score?: number | string | null;
+  scoreBreakdown?: ScoreBreakdown | null;
+  matchedSkills?: unknown;
+  missingSkills?: unknown;
+  scoreSummary?: unknown;
+}
+
+export interface JobBoardsResponse {
+  count?: number;
+  total?: number;
+  jobs?: Job[];
+}
+
+export type ScoreClass = 'high' | 'medium' | 'low' | 'none';
+
+/** The same weights as Project/resume_scoring.py. */
+export const SCORE_PARTS = [
+  { key: 'skills', label: 'Skills', weight: 50 },
+  { key: 'experience', label: 'Experience', weight: 35 },
+  { key: 'education', label: 'Education', weight: 15 },
+] as const;
+
+export const SHORT_DESCRIPTION = 110;
+export const MAX_OPENINGS = 10;
+const MAX_SKILLS = 6;
+
+export function asScore(value: unknown): number | null {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') {
+    return null;
+  }
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(0, Math.min(100, Math.round(number)));
+}
+
+export function overallScore(job: Job): number | null {
+  return asScore(job.resumeScore !== undefined ? job.resumeScore : job.score);
+}
+
+export function scoreClass(score: number | null): ScoreClass {
+  if (score === null) return 'none';
+  if (score >= 90) return 'high';
+  if (score >= 70) return 'medium';
+  return 'low';
+}
+
+export interface ScorePart {
+  key: string;
+  label: string;
+  weight: number;
+  score: number;
+}
+
+export function breakdown(job: Job): ScorePart[] {
+  const parts = job.scoreBreakdown;
+  if (!parts || typeof parts !== 'object') return [];
+  const rows: ScorePart[] = [];
+  for (const part of SCORE_PARTS) {
+    const score = asScore(parts[part.key]);
+    if (score !== null) rows.push({ ...part, score });
+  }
+  return rows;
+}
+
+export function skillList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+    .slice(0, MAX_SKILLS);
+}
+
+export function scoreSummary(job: Job): string {
+  return typeof job.scoreSummary === 'string' ? job.scoreSummary.trim() : '';
+}
+
+export function safeLink(url: unknown, httpsOnly = false): string {
+  if (typeof url !== 'string') return '';
+  const pattern = httpsOnly ? /^https:\/\//i : /^https?:\/\//i;
+  return pattern.test(url) ? url : '';
+}
+
+export function truncate(text: string, maxLength: number): string {
+  if (!text) return '';
+  if (text.length <= maxLength) return text;
+  return text.slice(0, maxLength).replace(/\s+\S*$/, '') + '...';
+}
+
+/** Highest score first, with unscored jobs last. */
+export function byScore(a: Job, b: Job): number {
+  const left = overallScore(a);
+  const right = overallScore(b);
+  return (right === null ? -1 : right) - (left === null ? -1 : left);
+}
+
+export function jobTitle(job: Job): string {
+  return String(job.jobTitle || job.job_title || 'Job Title');
+}
+
+export function jobCompany(job: Job): string {
+  return String(job.companyName || job.company_name || 'Company');
+}
+
+export function jobLocation(job: Job): string {
+  return String(job.location || job.job_location || 'Location');
+}
+
+export function jobDescription(job: Job): string {
+  return String(job.jobDescription || job.job_description || 'Job description not available');
+}
+
+/** Read the job list from a /latest_jobs answer, whatever shape it took. */
+export function jobsFromResponse(data: unknown): Job[] {
+  if (Array.isArray(data)) return data as Job[];
+  if (data && typeof data === 'object') {
+    const body = data as { jobs?: unknown; results?: unknown };
+    if (Array.isArray(body.jobs)) return body.jobs as Job[];
+    if (Array.isArray(body.results)) return body.results as Job[];
+  }
+  return [];
+}
+
+export function openingsPath(keyword: string, location: string, limit = MAX_OPENINGS): string {
+  const params = new URLSearchParams({
+    keyword: (keyword || '').trim(),
+    location: (location || '').trim(),
+    limit: String(limit),
+  });
+  return `/job_boards?${params.toString()}`;
+}
+
+export function postedLabel(iso: string | undefined, now: number = Date.now()): string {
+  const time = Date.parse(iso || '');
+  if (Number.isNaN(time)) return '';
+  const days = Math.floor((now - time) / 86400000);
+  if (days <= 0) return 'Posted today';
+  if (days === 1) return 'Posted yesterday';
+  if (days < 60) return `Posted ${days} days ago`;
+  return `Posted ${new Date(time).toISOString().slice(0, 10)}`;
+}
+
+export function openingsSummary(
+  data: JobBoardsResponse,
+  keyword: string,
+  location: string,
+): string {
+  const place = (location || '').trim();
+  const where = !place ? '' : /^remote$/i.test(place) ? ' that are remote' : ` in ${place}`;
+  const what = keyword ? `${keyword} openings` : 'openings';
+  const count = data.count || 0;
+  if (!count) return `No live ${what}${where} on the job boards we search right now.`;
+  const total = data.total || count;
+  const shown = count < total ? `${count} of ${total}` : String(count);
+  return `${shown} live ${what}${where} from public company job boards.`;
+}

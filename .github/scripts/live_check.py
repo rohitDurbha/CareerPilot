@@ -91,6 +91,9 @@ MEET_CHECKS = [
     ("room home", "/", lambda s, b: s == 200),
     ("room health", "/api/health", lambda s, b: s == 200 and health_ok(b)),
     ("interview room", "/rooms/test-room", lambda s, b: s == 200),
+    # The Next.js search page and dashboard, which call the backend from the room's address.
+    ("room search", "/jobs", lambda s, b: s == 200 and 'id="keyword"' in b),
+    ("room dashboard", "/dashboard", lambda s, b: s == 200 and "Your job matches" in b),
     # A glTF binary file starts with the bytes "glTF".
     ("room avatar", "/avatars/interviewer.glb", lambda s, b: s == 200 and b.startswith("glTF")),
 ]
