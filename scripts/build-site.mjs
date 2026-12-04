@@ -56,10 +56,32 @@ const ROOM_NOTICE = `<!doctype html>
 </html>
 `;
 
+// The search page and dashboard now live in the interview room's Next.js app
+// as /jobs and /dashboard. On the hosted site the plain pages send visitors
+// there, keeping the search in the address. The static GitHub Pages copy keeps
+// the plain pages, since it has no room to send them to.
+const NEXT_PAGES = { 'index.html': '/jobs', 'dashboard.html': '/dashboard' };
+
+export function nextPageRedirect(env, page) {
+  if ((env.CAREERPILOT_DEMO_RESPONSES || '').trim()) return '';
+  const meetUrl = (env.CAREERPILOT_MEET_URL || '').trim().replace(/\/+$/, '');
+  if (!/^https:\/\//i.test(meetUrl) || !NEXT_PAGES[page]) return '';
+  return (
+    '<script>// Added by scripts/build-site.mjs, the page moved to the Next.js app.\n' +
+    'location.replace(' + JSON.stringify(meetUrl + NEXT_PAGES[page]) +
+    ' + location.search);</script>\n'
+  );
+}
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const page of ['index.html', 'dashboard.html', 'job_openings.js', 'job_scores.js']) {
   copyFileSync(join(project, page), join(out, page));
+  const redirect = nextPageRedirect(process.env, page);
+  if (redirect) {
+    const html = readFileSync(join(out, page), 'utf8');
+    writeFileSync(join(out, page), html.replace(/<head>\n?/, (head) => head + redirect));
+  }
 }
 const prelude =
   '// Added by scripts/build-site.mjs for the hosted site.\n' +

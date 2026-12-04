@@ -131,3 +131,24 @@ def test_built_site_calls_the_function_on_the_same_site(tmp_path):
 def test_built_site_takes_the_interview_room_address(tmp_path):
     out = _build(tmp_path, {"CAREERPILOT_MEET_URL": "https://meet.example.test/"})
     assert _urls(out / "settings.js")["room"] == "https://meet.example.test/rooms/test-room"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_hosted_plain_pages_send_visitors_to_the_next_pages(tmp_path):
+    out = _build(tmp_path, {"CAREERPILOT_MEET_URL": "https://meet.example.test/"})
+    index = (out / "index.html").read_text(encoding="utf-8")
+    dashboard = (out / "dashboard.html").read_text(encoding="utf-8")
+    assert 'location.replace("https://meet.example.test/jobs" + location.search)' in index
+    assert 'location.replace("https://meet.example.test/dashboard" + location.search)' in dashboard
+    # The redirect runs first, before the old page loads its scripts.
+    assert index.index("location.replace") < index.index('<script src="settings.js">')
+    # The live check still recognises the page.
+    assert "settings.js" in index
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("meet", [None, "http://localhost:3000"])
+def test_plain_pages_stay_without_a_hosted_room(tmp_path, meet):
+    out = _build(tmp_path, {"CAREERPILOT_MEET_URL": meet} if meet else None)
+    for page in ("index.html", "dashboard.html"):
+        assert "location.replace" not in (out / page).read_text(encoding="utf-8")

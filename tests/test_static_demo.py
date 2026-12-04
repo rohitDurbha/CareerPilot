@@ -89,6 +89,8 @@ def test_static_build_carries_the_recordings_and_a_room_notice(tmp_path, recorde
     ]
     settings = (out / "settings.js").read_text(encoding="utf-8")
     assert '"apiUrl":"demo-api"' in settings
+    # The static copy has no room to send visitors to, so it keeps the plain pages.
+    assert "location.replace" not in (out / "index.html").read_text(encoding="utf-8")
     assert '"meetUrl":"."' in settings
     assert "window.CAREERPILOT_DEMO_RESPONSES = " in settings
     assert "Back to the dashboard" in (out / "rooms/test-room/index.html").read_text(encoding="utf-8")
