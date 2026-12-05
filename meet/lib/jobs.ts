@@ -1,7 +1,6 @@
 /**
  * Job and score helpers shared by the Next.js search page, the dashboard and
- * the interview room. They follow Project/job_scores.js and
- * Project/job_openings.js, which the plain HTML pages still use.
+ * the interview room.
  *
  * Job titles and descriptions come from other companies' job boards and the
  * scores from a language model, so nothing here builds HTML and links are only

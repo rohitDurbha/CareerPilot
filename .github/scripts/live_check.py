@@ -52,11 +52,9 @@ def backend_ready(body):
 
 
 CHECKS = [
-    ("search page", "/", lambda s, b: s == 200 and "settings.js" in b),
-    ("dashboard page", "/dashboard.html", lambda s, b: s == 200 and "latest_jobs" in b),
-    ("openings script", "/job_openings.js", lambda s, b: s == 200 and "CareerPilotOpenings" in b),
-    ("scores script", "/job_scores.js", lambda s, b: s == 200 and "CareerPilotScores" in b),
-    ("hosted settings", "/settings.js", lambda s, b: s == 200 and '"apiUrl":"/api"' in b),
+    # The site's own pages only send visitors to the room's /jobs and /dashboard.
+    ("search page", "/", lambda s, b: s == 200 and "/jobs" in b),
+    ("dashboard page", "/dashboard.html", lambda s, b: s == 200 and "/dashboard" in b),
     ("backend", "/api/", lambda s, b: s == 200 and "Backend is running" in b),
     ("sample jobs", "/api/latest_jobs", lambda s, b: s == 200 and jobs_listed(b)),
     ("backend health", "/api/health", lambda s, b: s == 200 and backend_ready(b)),
@@ -123,7 +121,7 @@ def plan(site, meet=None, static=False):
     if meet:
         meet = meet.rstrip("/")
         checks.append(
-            ("room link", site + "/settings.js", lambda s, b: s == 200 and meet in b)
+            ("room link", site + "/", lambda s, b: s == 200 and f'"{meet}/jobs"' in b)
         )
         checks += [(name, meet + path, passes) for name, path, passes in MEET_CHECKS]
     return checks

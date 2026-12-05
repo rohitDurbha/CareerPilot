@@ -79,17 +79,6 @@ def test_secrets_are_never_uploaded():
     assert ".env" in ignored and "Project/.env" in ignored
 
 
-NODE_CHECK = """
-const fs = require('fs');
-const vm = require('vm');
-const sandbox = { window: {} };
-vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
-const cp = sandbox.window.CareerPilot;
-console.log(JSON.stringify({ jobs: cp.api('/latest_jobs'), room: cp.meet('/rooms/test-room') }));
-"""
-
-
 def _build(tmp_path, env=None):
     out = tmp_path / "site"
     subprocess.run(
@@ -101,54 +90,31 @@ def _build(tmp_path, env=None):
     return out
 
 
-def _urls(settings_js):
-    output = subprocess.run(
-        ["node", "-e", NODE_CHECK, str(settings_js)],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    return json.loads(output)
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_built_site_calls_the_function_on_the_same_site(tmp_path):
-    out = _build(tmp_path)
-    assert sorted(p.name for p in out.iterdir()) == [
-        "dashboard.html",
-        "index.html",
-        "job_openings.js",
-        "job_scores.js",
-        "settings.js",
-    ]
-    assert _urls(out / "settings.js") == {
-        "jobs": "/api/latest_jobs",
-        "room": "http://localhost:3000/rooms/test-room",
-    }
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_built_site_takes_the_interview_room_address(tmp_path):
+@needs_node
+def test_hosted_pages_send_visitors_to_the_next_pages(tmp_path):
     out = _build(tmp_path, {"CAREERPILOT_MEET_URL": "https://meet.example.test/"})
-    assert _urls(out / "settings.js")["room"] == "https://meet.example.test/rooms/test-room"
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_hosted_plain_pages_send_visitors_to_the_next_pages(tmp_path):
-    out = _build(tmp_path, {"CAREERPILOT_MEET_URL": "https://meet.example.test/"})
+    # The plain HTML pages are gone, so the site holds only the two redirects.
+    assert sorted(p.name for p in out.iterdir()) == ["dashboard.html", "index.html"]
     index = (out / "index.html").read_text(encoding="utf-8")
     dashboard = (out / "dashboard.html").read_text(encoding="utf-8")
     assert 'location.replace("https://meet.example.test/jobs" + location.search)' in index
     assert 'location.replace("https://meet.example.test/dashboard" + location.search)' in dashboard
-    # The redirect runs first, before the old page loads its scripts.
-    assert index.index("location.replace") < index.index('<script src="settings.js">')
-    # The live check still recognises the page.
-    assert "settings.js" in index
+    assert 'href="https://meet.example.test/jobs"' in index
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("meet", [None, "http://localhost:3000"])
-def test_plain_pages_stay_without_a_hosted_room(tmp_path, meet):
+@needs_node
+@pytest.mark.parametrize("meet", [None, "http://localhost:3000", "javascript:alert(1)"])
+def test_pages_explain_where_to_go_without_a_hosted_room(tmp_path, meet):
     out = _build(tmp_path, {"CAREERPILOT_MEET_URL": meet} if meet else None)
-    for page in ("index.html", "dashboard.html"):
-        assert "location.replace" not in (out / page).read_text(encoding="utf-8")
+    for page, target in (("index.html", "/jobs"), ("dashboard.html", "/dashboard")):
+        html = (out / page).read_text(encoding="utf-8")
+        assert "location.replace" not in html
+        assert "npm run dev" in html and f"<code>{target}</code>" in html
+
+
+def test_plain_pages_are_gone():
+    for name in ("index.html", "dashboard.html", "job_openings.js", "job_scores.js", "settings.js"):
+        assert not (PROJECT / name).exists(), name

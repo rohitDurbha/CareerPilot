@@ -50,13 +50,10 @@ def test_production_url_falls_back_to_the_deployment_address(capsys):
 
 
 def _site_answers(meet_url=MEET):
-    settings = 'window.CAREERPILOT_SETTINGS = Object.assign({"apiUrl":"/api","meetUrl":"%s"}' % meet_url
+    redirect = '<script>location.replace("%s/jobs" + location.search);</script>' % meet_url
     return {
-        SITE + "/": (200, '<script src="settings.js"></script>'),
-        SITE + "/dashboard.html": (200, "fetch(latest_jobs)"),
-        SITE + "/job_openings.js": (200, "root.CareerPilotOpenings = api;"),
-        SITE + "/job_scores.js": (200, "root.CareerPilotScores = api;"),
-        SITE + "/settings.js": (200, settings),
+        SITE + "/": (200, redirect),
+        SITE + "/dashboard.html": (200, redirect.replace("/jobs", "/dashboard")),
         SITE + "/api/": (200, "Backend is running"),
         SITE + "/api/latest_jobs": (200, '{"count": 1, "jobs": [{}]}'),
         SITE + "/api/health": (200, '{"mode": "mock", "ready": true, "missing": []}'),
