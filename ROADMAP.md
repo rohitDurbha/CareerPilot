@@ -73,7 +73,8 @@ Every session opens the live link first, adds anything broken here, and fixes th
     - [x] The deploy run on December 4, 2026 passed the browser check on the live room, where the dashboard listed all three sample jobs from the hosted backend at desktop and phone width and the search page asked for a PDF resume.
   - [ ] d. Retire the plain HTML pages.
     - [x] On the hosted site `scripts/build-site.mjs` makes `index.html` and `dashboard.html` send visitors to the room's `/jobs` and `/dashboard`, keeping the search in the address. Local runs and the static GitHub Pages copy keep the plain pages. Checked in Chromium for both pages with and without a search in the address.
-    - [ ] Move the static GitHub Pages copy onto the Next.js pages, then delete `Project/index.html`, `Project/dashboard.html`, `job_openings.js`, `job_scores.js` and the page copying in `build-site.mjs`.
+    - [x] Move the static GitHub Pages copy onto the Next.js pages. `scripts/build-static-demo.mjs` copies `meet` without its API routes and live room, puts the notice from `meet/static-demo` in place of the room and exports `/jobs` and `/dashboard` as files under `/CareerPilot`, and `meet/lib/staticDemo.ts` answers backend calls from the recorded `demo-api.json`. The Pages workflow now serves the copy locally and runs the static live check and the browser check before publishing, so the build is tested even while GitHub Pages is off. `scripts/static-demo.js` and the static mode of `build-site.mjs` are gone. Checked in Chromium under `/CareerPilot/` at desktop and phone width, where the search succeeds, the dashboard lists all three sample jobs, Train opens the notice and there are no console errors.
+    - [ ] Delete `Project/index.html`, `Project/dashboard.html`, `job_openings.js`, `job_scores.js` and the page copying in `build-site.mjs`.
 - [ ] 11. Tests, CI and a rewritten README.
 
 ## Needs Rohit

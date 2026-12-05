@@ -1,7 +1,6 @@
 import { careerpilotApiUrl } from './careerpilotApi';
 import { jobsFromResponse, openingsPath, type Job, type JobBoardsResponse } from './jobs';
-
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+import { backendFetch, type FetchLike } from './staticDemo';
 
 const PREFS_KEYS = { keyword: 'cp_role', location: 'cp_location' } as const;
 export const DEFAULT_PREFS = { keyword: 'Software Engineer', location: 'San Jose, CA' };
@@ -17,7 +16,7 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 /** The jobs saved by the last search, with their scores. */
-export async function fetchLatestJobs(fetchImpl: FetchLike = fetch): Promise<Job[]> {
+export async function fetchLatestJobs(fetchImpl: FetchLike = backendFetch): Promise<Job[]> {
   const response = await fetchImpl(careerpilotApiUrl('/latest_jobs'));
   return jobsFromResponse(await readJson(response));
 }
@@ -26,7 +25,7 @@ export async function fetchLatestJobs(fetchImpl: FetchLike = fetch): Promise<Job
 export async function fetchOpenings(
   keyword: string,
   location: string,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = backendFetch,
 ): Promise<JobBoardsResponse> {
   const response = await fetchImpl(careerpilotApiUrl(openingsPath(keyword, location)));
   const data = (await readJson(response)) as JobBoardsResponse;
@@ -39,7 +38,7 @@ export async function submitSearch(
   prefs: SearchPrefs,
   resume: Blob,
   resumeName: string,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = backendFetch,
 ): Promise<void> {
   const form = new FormData();
   form.append('keyword', prefs.keyword);
@@ -62,7 +61,7 @@ export async function submitSearch(
 export async function startInterviewAgents(
   title: string,
   description: string,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = backendFetch,
 ): Promise<void> {
   const response = await fetchImpl(careerpilotApiUrl('/run_agents'), {
     method: 'POST',

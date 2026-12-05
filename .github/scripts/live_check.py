@@ -6,8 +6,8 @@ for example
     python .github/scripts/live_check.py https://careerpilot-demo.vercel.app \
         --meet https://careerpilot-meet.vercel.app
 
-For the static GitHub Pages demo, which answers backend calls from recordings
-in settings.js, add --static instead
+For the static GitHub Pages demo, which answers backend calls from the
+recorded demo-api.json, add --static instead
 
     python .github/scripts/live_check.py https://rohitdurbha.github.io/CareerPilot --static
 
@@ -99,19 +99,18 @@ MEET_CHECKS = [
 ]
 
 
+# The static copy is the Next.js search page and dashboard exported as files
+# by scripts/build-static-demo.mjs, with the recorded backend answers beside them.
 STATIC_CHECKS = [
-    ("search page", "/", lambda s, b: s == 200 and "settings.js" in b),
-    ("dashboard page", "/dashboard.html", lambda s, b: s == 200 and "latest_jobs" in b),
-    ("scores script", "/job_scores.js", lambda s, b: s == 200 and "CareerPilotScores" in b),
+    ("home page", "/", lambda s, b: s == 200 and "static demo of CareerPilot" in b),
+    ("search page", "/jobs/", lambda s, b: s == 200 and "Tell us what you are looking for" in b),
+    ("dashboard page", "/dashboard/", lambda s, b: s == 200 and "Your job matches" in b),
     (
         "recorded backend",
-        "/settings.js",
-        lambda s, b: s == 200
-        and '"apiUrl":"demo-api"' in b
-        and '"GET /latest_jobs"' in b
-        and "createDemoFetch" in b,
+        "/demo-api.json",
+        lambda s, b: s == 200 and '"GET /latest_jobs"' in b and '"POST /trigger"' in b,
     ),
-    ("room notice", "/rooms/test-room/", lambda s, b: s == 200 and "interview room" in b),
+    ("room notice", "/rooms/test-room/", lambda s, b: s == 200 and "Mock interview room" in b),
 ]
 
 

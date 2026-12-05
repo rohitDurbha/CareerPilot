@@ -23,7 +23,7 @@ cd "$work"
 find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -R "$site"/. .
 # Stamp the source commit so the live check can tell the new copy is served.
-printf '\n// Built from %s\n' "$GITHUB_SHA" >> settings.js
+printf '%s\n' "$GITHUB_SHA" > build.txt
 
 git add -A
 if git diff --cached --quiet; then

@@ -4,12 +4,15 @@ name: Pages demo
 # to main. It needs no repository secret, only the built-in GITHUB_TOKEN, which
 # commits the built pages to the gh-pages branch that GitHub Pages serves.
 #
-# GitHub Pages serves files only, so the build records the mock backend's
-# answers with scripts/record_demo_api.py and the pages replay them in the
+# The copy is the Next.js search page and dashboard from meet, exported as
+# plain files by scripts/build-static-demo.mjs. GitHub Pages serves files only,
+# so the build records the mock backend's answers with
+# scripts/record_demo_api.py and meet/lib/staticDemo.ts replays them in the
 # browser. The search form, the dashboard with its sample jobs and the Train
-# button all work. The live interview room needs LiveKit, so its link opens a
-# short notice instead. The full demo with the real backend function is still
-# published to Vercel by deploy.yml once VERCEL_TOKEN is saved.
+# button all work. The live interview room needs LiveKit, so the copy shows a
+# short notice in its place. Before publishing, the copy is served locally and
+# checked in headless Chromium, so a broken build fails here even while
+# GitHub Pages is switched off.
 
 on:
   push:
@@ -45,19 +48,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: meet/package-lock.json
       - name: Install backend dependencies
         run: pip install -r Project/requirements.txt -r scripts/requirements.txt pytest
       - name: Run backend tests
         run: python -m pytest -q
+      - name: Install the Next.js app
+        working-directory: meet
+        run: npm ci --no-audit --no-fund
       - name: Record the mock backend answers
         run: python scripts/record_demo_api.py "$RUNNER_TEMP/demo-api.json"
       - name: Build the static pages
         env:
           CAREERPILOT_DEMO_RESPONSES: ${{ runner.temp }}/demo-api.json
+          CAREERPILOT_BASE_PATH: /CareerPilot
+        run: node scripts/build-static-demo.mjs "$RUNNER_TEMP/pages-site"
+      - name: Install a browser for the page check
         run: |
-          node scripts/build-site.mjs "$RUNNER_TEMP/pages-site"
-          # The pages are plain files, so GitHub Pages should not run Jekyll.
-          touch "$RUNNER_TEMP/pages-site/.nojekyll"
+          pip install playwright==1.63.0
+          python -m playwright install --with-deps chromium
+      - name: Check the static pages in a browser before publishing
+        run: |
+          mkdir -p "$RUNNER_TEMP/serve"
+          ln -s "$RUNNER_TEMP/pages-site" "$RUNNER_TEMP/serve/CareerPilot"
+          python3 -m http.server 8765 --directory "$RUNNER_TEMP/serve" >/dev/null 2>&1 &
+          sleep 2
+          python3 .github/scripts/live_check.py http://localhost:8765/CareerPilot --static
+          python .github/scripts/browser_check.py http://localhost:8765/CareerPilot
       - name: Publish to the gh-pages branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,7 +85,7 @@ jobs:
           echo "Static demo at $PAGES_URL" | tee -a "$GITHUB_STEP_SUMMARY"
           # GitHub Pages takes a minute or two to serve a new commit.
           for attempt in $(seq 1 30); do
-            if curl -fsS "$PAGES_URL/settings.js" | grep -q "$GITHUB_SHA"; then
+            if curl -fsS "$PAGES_URL/build.txt" | grep -q "$GITHUB_SHA"; then
               break
             fi
             sleep 10

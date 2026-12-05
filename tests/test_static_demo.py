@@ -1,4 +1,4 @@
-"""Checks for the static GitHub Pages demo that replays recorded backend answers."""
+"""Checks for the static GitHub Pages demo, the Next.js pages replaying recorded backend answers."""
 
 import importlib.util
 import json
@@ -64,109 +64,99 @@ def test_recorder_never_writes_a_real_setting(recorded):
     assert "mongodb+srv" not in text and "mongodb://" not in text
 
 
-def _build(tmp_path, recorded):
-    out = tmp_path / "pages-site"
-    subprocess.run(
-        [NODE, str(ROOT / "scripts" / "build-site.mjs"), str(out)],
-        check=True,
-        capture_output=True,
-        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CAREERPILOT_DEMO_RESPONSES": str(recorded)},
-    )
-    return out
+STATIC_BUILD = ROOT / "scripts" / "build-static-demo.mjs"
 
-
-@needs_node
-def test_static_build_carries_the_recordings_and_a_room_notice(tmp_path, recorded):
-    out = _build(tmp_path, recorded)
-    files = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
-    assert files == [
-        "dashboard.html",
-        "index.html",
-        "job_openings.js",
-        "job_scores.js",
-        "rooms/test-room/index.html",
-        "settings.js",
-    ]
-    settings = (out / "settings.js").read_text(encoding="utf-8")
-    assert '"apiUrl":"demo-api"' in settings
-    # The static copy has no room to send visitors to, so it keeps the plain pages.
-    assert "location.replace" not in (out / "index.html").read_text(encoding="utf-8")
-    assert '"meetUrl":"."' in settings
-    assert "window.CAREERPILOT_DEMO_RESPONSES = " in settings
-    assert "Back to the dashboard" in (out / "rooms/test-room/index.html").read_text(encoding="utf-8")
-
-
-BROWSER_CHECK = """
-const fs = require('fs');
-const vm = require('vm');
-const calls = [];
-const window = {
-  fetch: (url) => { calls.push(String(url)); return Promise.resolve('network'); },
-};
-const sandbox = { window, Response, JSON, Promise, String };
-vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
-const cp = window.CareerPilot;
-(async () => {
-  const jobs = await window.fetch(cp.api('/latest_jobs?limit=5'), { method: 'GET' });
-  const trigger = await window.fetch(cp.api('/trigger'), { method: 'POST' });
-  const missing = await window.fetch(cp.api('/nothing'), { method: 'DELETE' });
-  const other = await window.fetch('https://example.test/other');
+PLAN = """
+import(process.argv[1]).then((m) => {
+  const paths = ['app/api/health/route.ts', 'app/rooms/[roomName]/page.tsx', 'app/page.tsx',
+    'app/jobs/page.tsx', 'app/dashboard/DashboardClient.tsx', 'lib/staticDemo.ts',
+    'public/avatars/interviewer.glb', 'public/favicon.ico', 'node_modules/next/package.json',
+    'apps.tsx'];
+  const env = m.exportEnv({ PATH: '/bin', CAREERPILOT_BASE_PATH: '/CareerPilot/' });
   console.log(JSON.stringify({
-    jobs: (await jobs.json()).count,
-    trigger: trigger.status,
-    missing: missing.status,
-    other,
-    calls,
-    room: cp.meet('/rooms/test-room'),
+    kept: paths.filter(m.keepInCopy),
+    notices: m.NOTICE_PAGES,
+    env,
+    defaultBase: m.exportEnv({}).CAREERPILOT_BASE_PATH,
   }));
-})();
+});
 """
 
 
 @needs_node
-def test_built_pages_answer_backend_calls_from_the_recordings(tmp_path, recorded):
-    out = _build(tmp_path, recorded)
+def test_static_build_keeps_only_the_pages_that_need_no_server():
     result = json.loads(
         subprocess.run(
-            [NODE, "-e", BROWSER_CHECK, str(out / "settings.js")],
+            [NODE, "-e", PLAN, STATIC_BUILD.as_uri()],
             check=True,
             capture_output=True,
             text=True,
         ).stdout
     )
-    assert result == {
-        "jobs": 3,
-        "trigger": 200,
-        "missing": 404,
-        "other": "network",
-        "calls": ["https://example.test/other"],
-        "room": "./rooms/test-room",
+    assert result["kept"] == [
+        "app/jobs/page.tsx",
+        "app/dashboard/DashboardClient.tsx",
+        "lib/staticDemo.ts",
+        "public/favicon.ico",
+        "apps.tsx",
+    ]
+    assert result["notices"] == {
+        "static-demo/home-page.tsx": "app/page.tsx",
+        "static-demo/room-page.tsx": "app/rooms/test-room/page.tsx",
     }
+    for notice in result["notices"]:
+        assert (ROOT / "meet" / notice).is_file()
+    env = result["env"]
+    assert env["CAREERPILOT_STATIC_EXPORT"] == "1"
+    assert env["CAREERPILOT_BASE_PATH"] == "/CareerPilot"
+    assert env["NEXT_PUBLIC_CAREERPILOT_STATIC_DEMO"] == "1"
+    assert env["NEXT_PUBLIC_CAREERPILOT_API_URL"] == "demo-api"
+    assert env["PATH"] == "/bin"
+    assert result["defaultBase"] == "/CareerPilot"
+
+
+@needs_node
+def test_static_build_refuses_to_run_without_recordings(tmp_path):
+    result = subprocess.run(
+        [NODE, str(STATIC_BUILD), str(tmp_path / "out")],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin"},
+    )
+    assert result.returncode == 1
+    assert "CAREERPILOT_DEMO_RESPONSES" in result.stderr
+    assert not (tmp_path / "out").exists()
+
+
+def test_next_config_exports_files_only_for_the_static_copy():
+    config_js = (ROOT / "meet" / "next.config.js").read_text(encoding="utf-8")
+    assert "process.env.CAREERPILOT_STATIC_EXPORT === '1'" in config_js
+    assert "output: 'export'" in config_js
+    assert "trailingSlash: true" in config_js
+    assert "if (staticExport) delete nextConfig.headers;" in config_js
 
 
 live_check = _load(ROOT / ".github" / "scripts" / "live_check.py", "live_check_static")
 PAGES = "https://rohitdurbha.github.io/CareerPilot"
 
 
-def _static_answers(settings_body):
+def _static_answers(recordings):
     return {
-        PAGES + "/job_scores.js": (200, "root.CareerPilotScores = api;"),
-        PAGES + "/": (200, '<script src="settings.js"></script>'),
-        PAGES + "/dashboard.html": (200, "CareerPilot.api('/latest_jobs')"),
-        PAGES + "/settings.js": (200, settings_body),
-        PAGES + "/rooms/test-room/": (200, "<title>CareerPilot interview room</title>"),
+        PAGES + "/": (200, "<p>This is the static demo of CareerPilot, so the live room</p>"),
+        PAGES + "/jobs/": (200, "<h1>Tell us what you are looking for</h1>"),
+        PAGES + "/dashboard/": (200, "<h1>Your job matches</h1>"),
+        PAGES + "/demo-api.json": (200, recordings),
+        PAGES + "/rooms/test-room/": (200, "<h1>Mock interview room</h1>"),
     }
 
 
 def test_static_live_check_passes_for_the_pages_site():
-    settings = '{"apiUrl":"demo-api"} "GET /latest_jobs" function createDemoFetch'
-    answers = _static_answers(settings)
+    answers = _static_answers('{"GET /latest_jobs": {}, "POST /trigger": {}}')
     assert live_check.run(PAGES + "/", attempts=1, pause=0, fetch=answers.__getitem__, static=True) == []
 
 
 def test_static_live_check_fails_without_the_recordings():
-    answers = _static_answers('{"apiUrl":"/api"}')
+    answers = _static_answers("<h1>404</h1>")
     failed = live_check.run(PAGES, attempts=1, pause=0, fetch=answers.__getitem__, static=True)
     assert failed == ["recorded backend"]
 
@@ -177,6 +167,11 @@ def test_pages_workflow_records_builds_and_checks_without_secrets():
     assert "python -m pytest -q" in workflow
     assert "scripts/record_demo_api.py" in workflow
     assert "CAREERPILOT_DEMO_RESPONSES" in workflow
+    assert "node scripts/build-static-demo.mjs" in workflow
+    assert "npm ci" in workflow
+    # The copy is checked in a browser before it is published.
+    assert workflow.index("browser_check.py") < workflow.index("publish_gh_pages.sh")
+    assert "build.txt" in workflow
     assert "publish_gh_pages.sh" in workflow
     assert "contents: write" in workflow
     assert "live_check.py" in workflow and "--static" in workflow
@@ -226,6 +221,7 @@ def test_publish_adds_one_commit_per_build_without_forcing(tmp_path):
         "Publish the static demo built from aaaaaaa|Rohit Durbha",
     ]
     files = _git("ls-tree", "--name-only", "gh-pages", cwd=remote).splitlines()
-    assert files == ["index.html", "settings.js"]
+    assert files == ["build.txt", "index.html", "settings.js"]
     assert _git("show", "gh-pages:index.html", cwd=remote) == "second"
-    assert "Built from " + "b" * 40 in _git("show", "gh-pages:settings.js", cwd=remote)
+    assert _git("show", "gh-pages:build.txt", cwd=remote) == "b" * 40
+    assert _git("show", "gh-pages:settings.js", cwd=remote) == "// settings"
