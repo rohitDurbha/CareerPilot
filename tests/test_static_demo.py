@@ -177,6 +177,20 @@ def test_pages_workflow_records_builds_and_checks_without_secrets():
     assert "live_check.py" in workflow and "--static" in workflow
 
 
+def test_pages_workflow_only_warns_while_github_pages_is_off():
+    workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "pages: read" in workflow
+    live = workflow[workflow.index("- name: Check the live pages"):]
+    # The Pages setting is read before the live address is checked, and an
+    # unpublished site ends the step with a warning instead of a failure.
+    assert live.index('gh api "repos/$GITHUB_REPOSITORY/pages"') < live.index("live_check.py")
+    assert "::warning::GitHub Pages is off" in live
+    off = live[live.index("::warning::GitHub Pages is off"):live.index("fi\n")]
+    assert "exit 0" in off
+    # A site that is switched on but broken still fails the run.
+    assert "exit 1" in live[live.index("live_check.py"):]
+
+
 GIT = shutil.which("git")
 
 

@@ -1,0 +1,104 @@
+name: CI
+
+# Runs every test CareerPilot has on each push and pull request, on any branch,
+# without a single secret. The deploy and Pages workflows run the same tests
+# before they publish from main, but they never build the Next.js app on the
+# runner (Vercel builds it), so this is the one place a broken `next build` or
+# static demo export shows up before a deploy, and the only check a pull
+# request gets.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backend:
+    name: Backend and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            Project/requirements.txt
+            scripts/requirements.txt
+      - name: Install backend dependencies
+        run: pip install -r Project/requirements.txt -r scripts/requirements.txt pytest
+      - name: Run backend tests
+        run: python -m pytest -q
+
+  meet:
+    name: Next.js app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: meet/package-lock.json
+      - name: Install the Next.js app
+        working-directory: meet
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: meet
+        run: npx tsc --noEmit
+      - name: Unit tests
+        working-directory: meet
+        run: npm test
+      - name: Production build
+        working-directory: meet
+        run: npm run build
+
+  static-demo:
+    name: Static demo build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            Project/requirements.txt
+            scripts/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: meet/package-lock.json
+      - name: Install dependencies
+        run: |
+          pip install -r Project/requirements.txt -r scripts/requirements.txt
+          npm ci --prefix meet --no-audit --no-fund
+      - name: Record the mock backend answers
+        run: python scripts/record_demo_api.py "$RUNNER_TEMP/demo-api.json"
+      - name: Build the static pages
+        env:
+          CAREERPILOT_DEMO_RESPONSES: ${{ runner.temp }}/demo-api.json
+          CAREERPILOT_BASE_PATH: /CareerPilot
+        run: node scripts/build-static-demo.mjs "$RUNNER_TEMP/pages-site"
+      - name: Check the static pages
+        run: |
+          mkdir -p "$RUNNER_TEMP/serve"
+          ln -s "$RUNNER_TEMP/pages-site" "$RUNNER_TEMP/serve/CareerPilot"
+          python3 -m http.server 8765 --directory "$RUNNER_TEMP/serve" >/dev/null 2>&1 &
+          sleep 2
+          python3 .github/scripts/live_check.py http://localhost:8765/CareerPilot --static

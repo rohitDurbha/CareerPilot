@@ -12,7 +12,7 @@ name: Pages demo
 # button all work. The live interview room needs LiveKit, so the copy shows a
 # short notice in its place. Before publishing, the copy is served locally and
 # checked in headless Chromium, so a broken build fails here even while
-# GitHub Pages is switched off.
+# GitHub Pages is switched off. While Pages is off the last step only warns.
 
 on:
   push:
@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: write
+  # Lets the run ask whether GitHub Pages is switched on for this repository.
+  pages: read
 
 concurrency:
   group: pages
@@ -81,7 +83,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/publish_gh_pages.sh "$RUNNER_TEMP/pages-site"
       - name: Check the live pages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # The built-in token cannot switch GitHub Pages on, so until the
+          # repository owner does, the site is built, checked and committed to
+          # gh-pages but has no address to check. Say so without failing the
+          # run, so a red Pages run always means a real problem.
+          if ! gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then
+            echo "::warning::GitHub Pages is off, so $PAGES_URL serves nothing yet. The demo was built, checked locally and committed to gh-pages. Open Settings, Pages and choose Deploy from a branch with gh-pages and / (root) to publish it."
+            echo "GitHub Pages is off. The static demo is ready on the gh-pages branch." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "Static demo at $PAGES_URL" | tee -a "$GITHUB_STEP_SUMMARY"
           # GitHub Pages takes a minute or two to serve a new commit.
           for attempt in $(seq 1 30); do
