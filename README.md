@@ -1,150 +1,123 @@
-**CareerPilot**
+# CareerPilot
 
 Live demo at https://careerpilot-demo-plum.vercel.app, running in mock mode with three sample jobs. It opens the job search at https://careerpilot-meet.vercel.app/jobs, and the scored matches are on the dashboard at https://careerpilot-meet.vercel.app/dashboard. The mock interview room, with a 3D interviewer face, is at https://careerpilot-meet.vercel.app.
 
-Find. Fit. Apply. Train.
+[![CI](https://github.com/rohitDurbha/CareerPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/rohitDurbha/CareerPilot/actions/workflows/ci.yml) [![Deploy](https://github.com/rohitDurbha/CareerPilot/actions/workflows/deploy.yml/badge.svg)](https://github.com/rohitDurbha/CareerPilot/actions/workflows/deploy.yml)
 
-CareerPilot is an AI-powered job search companion that automates opportunity discovery, resume–JD scoring, and interview preparation. It helps students and jobseekers reduce repetitive effort and get real-time insights through intelligent agents.
+CareerPilot helps a job seeker find open roles, see how well their resume fits each one, and practice the interview out loud. You type a role and a location and upload a PDF resume. The backend pulls matching openings from public company job boards, scores your resume against the best of them with a free Groq model, and saves the results so the dashboard can show why each score came out the way it did. From any job on the dashboard you can start a voice mock interview with an AI interviewer that runs on free tier models too.
 
-**Features**
+Everything here is built to run on free plans. The hosting is two free Vercel projects, the models are on the Groq free tier, and the job data comes from board APIs that need no key. Nothing should ever need a credit card.
 
-**1. Job Discovery Automation:**
-Reads open roles from the public Greenhouse, Lever and Ashby job board APIs, which need no key and no scraping.
-   
-**2. Resume Scoring**
-   Groq API matches your resume with job descriptions and provides improvement tips.
-   
-**3. AI-Powered Interview Practice**
-LiveKit agents conduct mock interviews, analyze responses, and deliver real-time coaching.
+## How the pieces fit
 
-**4. Centralized Dashboard**
-All jobs, sessions, scores, and training history are tracked in one unified interface.
+| Part | Folder | What it does |
+| --- | --- | --- |
+| Web app | `meet/` | Next.js app with the search page (`/jobs`), the dashboard (`/dashboard`) and the LiveKit interview room (`/` and `/rooms/<name>`) |
+| Backend | `Project/` | Flask API that searches the job boards, scores resumes, saves jobs to MongoDB and starts the interviewer |
+| Interviewer | `interview_agent/` | LiveKit agent that listens with Whisper, answers with GPT-OSS 20B and speaks with Orpheus, all on Groq |
+| Hosting glue | `api/`, `scripts/`, `.github/` | The Vercel function wrapper, the site and static demo builds, and the workflows that test and deploy |
 
-**Data Storage: MongoDB**
-Stores job records, resume scores, interview transcripts, analytics, and session metadata.
+A search starts on `/jobs`, which posts the role, location and resume to `/trigger`. In live mode the backend asks every board in `CAREERPILOT_JOB_BOARDS` at once, saves up to 50 matches to MongoDB keyed by `jobId` so a repeat search updates instead of duplicating, and scores the first six against the resume. The dashboard reads them back from `/latest_jobs`. Pressing Train on a job calls `/run_agents`, which starts the interviewer, and then opens the room inside the same app.
 
+The backend routes are small enough to list here.
 
-**How It Works**
+| Route | Purpose |
+| --- | --- |
+| `GET /health` | Reports mock or live mode and which services are configured, never their values |
+| `POST /trigger` | Runs a search and scores the resume |
+| `GET /job_boards?keyword=data&location=remote` | Searches the public boards directly, in both modes |
+| `GET /latest_jobs` | Returns the saved jobs with their scores, newest first |
+| `POST /upload_resume` | Sends a resume to the Activepieces webhook |
+| `POST /run_agents`, `GET /cancel_file1` | Start and stop the interviewer |
 
-**1. Job Search Workflow**: User enters keywords and a location, the backend searches the public Greenhouse, Lever and Ashby job boards of the companies in `CAREERPILOT_JOB_BOARDS`, and the matching jobs are saved to MongoDB by job ID so repeat searches update them instead of adding copies.
+Job data comes from the public Greenhouse, Lever and Ashby board APIs, which list every role a company posts as JSON. They replaced an old LinkedIn crawler that broke LinkedIn's terms. A board that fails is reported with its error and never stops the search.
 
+## Running it locally
 
-**2. Resume Evaluation**: User uploads resume, Groq compares resume vs job descriptions, System generates similarity score + tips.
-
-
-**3. Interview Training**: LiveKit captures real-time audio, Streaming STT → diarization → segmentation, LLM agent reviews performance, Dashboard displays insights (filler words, sentiment, pacing, etc.).
-
-
-**Tech Stack**
-
-**Frontend:** Next.js
-**Backend:** Flask
-**DB:** MongoDB
-**Automation:** Activepieces + Apify
-**AI Scoring:** Groq
-**Mock Interviews:** LiveKit
-**Enhanced Retrieval:** LlamaIndex (planned)
-
-**Run Instructions:**
-
-Start the Flask backend from the `Project` folder. It is the only backend now and it listens on port 5001, which is where the search page and dashboard in `meet` send their requests.
+The quickest way to see the whole app is mock mode, which needs no accounts at all. The backend replays the sample payloads in `Project/mock_data`, every answer carries `"mock": true`, and the interviewer buttons pretend to start and stop the agent.
 
 ```bash
 cd Project
 pip install -r requirements.txt
-cp .env.example .env   # then fill in MongoDB and the Activepieces webhooks
-python backend.py
+CAREERPILOT_MOCK=1 python backend.py        # listens on port 5001
 ```
 
-**Mock mode**
-
-To click through the whole dashboard without Activepieces, Apify, MongoDB or LiveKit, start the backend in mock mode. You do not need a `.env` file for this.
-
-```bash
-cd Project
-CAREERPILOT_MOCK=1 python backend.py
-```
-
-Here is what each part of the app does while mock mode is on.
-
-- The search page at `/jobs` posts your resume to `/trigger`, and the backend answers both the job search and the resume match workflows from the sample payloads in `Project/mock_data` instead of calling Activepieces. Your resume text is only reported back as a length.
-- The dashboard at `/dashboard` loads `/latest_jobs`, which returns the three sample jobs joined with their sample scores in the same order MongoDB would use.
-- Starting a mock interview from the dashboard calls `/run_agents`, which returns the usual started response with `"mock": true` but does not launch the LiveKit agents. Leaving the room calls `/cancel_file1`, which stops those stand-in agents the normal way.
-
-Every mock response carries `"mock": true` so it is easy to tell sample data from real results. To change the sample jobs or scores, edit the two JSON files in `Project/mock_data` and keep their `jobId` values matching.
-
-**Real jobs from public job boards**
-
-`GET /job_boards?keyword=data&location=remote&limit=20` (or `/api/job_boards` on the hosted demo) searches the public Greenhouse, Lever and Ashby job board APIs, which list every open role a company posts as JSON with no key and no scraping. They replace the old LinkedIn crawler, which broke LinkedIn's terms. `Project/job_boards.py` asks every board at once, keeps jobs whose title holds every keyword word and whose location contains the location (`remote` also matches jobs marked remote), and returns them newest first in the same shape as the sample jobs, with descriptions cut to 4,000 characters. A board that fails is listed under `boards` with its error and never stops the search. The boards come from `CAREERPILOT_JOB_BOARDS`, described in `Project/.env.example`, and the route works the same in mock and live mode because it needs no account. In live mode `/trigger` uses the same search in place of the old Apify job search webhook. It saves up to 50 matching board jobs to MongoDB with `jobId` as the key, so a repeat search updates jobs instead of adding copies, stamps them with the search time that `/latest_jobs` sorts on, and then scores the first six of them against the resume with Groq (see Resume scoring below). When the search form at `/jobs` is sent, the page lists up to ten of these openings under the form with a link to each posting.
-
-**Running the backend on a host**
-
-Hosts run the backend with gunicorn, which reads its settings from `Project/gunicorn.conf.py`. It listens on the `PORT` variable that the host provides and falls back to 5001 when that is not set. It keeps a single worker with a few threads, because the interview agent processes are tracked inside that one worker.
-
-```bash
-cd Project
-PORT=7860 CAREERPILOT_ALLOWED_ORIGINS=https://your-frontend.vercel.app gunicorn backend:app
-```
-
-Browsers may only call the backend from the origins listed in `CAREERPILOT_ALLOWED_ORIGINS`, separated by commas. When it is not set, only pages on `localhost` or `127.0.0.1` and pages opened straight from disk are allowed, which keeps local work unchanged.
-
-**Hosted demo**
-
-The demo runs on two free Vercel projects, both published by `.github/workflows/deploy.yml` on every push to `main`. The workflow runs the backend tests and the interview room's typecheck and tests, then publishes `careerpilot-demo` (the backend in mock mode as a Python function under `/api`, beside the two redirect pages built into `site/` by `scripts/build-site.mjs`) and `careerpilot-meet` (the Next.js app in `meet/` with the search page, the dashboard and the interview room). It publishes `careerpilot-demo` once more so its pages send visitors to the hosted room and the backend accepts calls from the room, and finally runs `.github/scripts/live_check.py` against both addresses. Each project is deployed by `.github/scripts/vercel_deploy.sh`, which prints the stable address found by `.github/scripts/production_url.py`.
-
-A second, static copy of the demo goes to GitHub Pages from `.github/workflows/pages.yml` on every push to `main`, and it needs no repository secret. It is the same Next.js search page and dashboard as the hosted room, exported as plain files. GitHub Pages can only serve files, so the workflow runs the backend tests, records the mock backend's answers to every call the pages make with `scripts/record_demo_api.py`, and builds the copy with `scripts/build-static-demo.mjs`. That script copies `meet` without its API routes and live room, puts a short notice from `meet/static-demo` where the room would be, adds the recording as `demo-api.json` and exports the pages under `/CareerPilot`. In the browser `meet/lib/staticDemo.ts` answers the backend calls from the recording, so the search form, the dashboard with its sample jobs and the Train button all work. Before publishing, the workflow serves the copy locally and runs `live_check.py --static` and `browser_check.py` against it. `.github/scripts/publish_gh_pages.sh` then commits the build to the `gh-pages` branch with the workflow's own token, adding one commit per build without forcing, and the workflow ends with `live_check.py --static` against https://rohitdurbha.github.io/CareerPilot. GitHub Pages has to serve the `gh-pages` branch, which is set once in Settings, Pages. To build the same copy locally, run `npm ci` in `meet`, then `python scripts/record_demo_api.py demo-api.json` and `CAREERPILOT_DEMO_RESPONSES=demo-api.json node scripts/build-static-demo.mjs pages-site`.
-
-It needs the `VERCEL_TOKEN` repository secret. The `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` secrets are optional. Without them the room still loads, `/api/health` lists what is missing, and joining shows that message instead of failing silently.
-
-The hosted backend reads the same settings as `Project/.env.example`, passed in from repository secrets by `.github/scripts/backend_flags.sh`.
-
-| Secret | What it is |
-| --- | --- |
-| `MONGO_URI` | Connection string of the MongoDB Atlas cluster that holds the scored jobs. A free M0 cluster is enough. In Atlas, allow access from anywhere (`0.0.0.0/0`), because Vercel functions have no fixed address. |
-| `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | Webhook URL of the Activepieces flow that `/upload_resume` posts to. Job searches from `/trigger` use the public job boards instead. |
-| `GROQ_API_KEY` | Groq key that scores the resume against those jobs. The same secret runs the daily key check. |
-| `MONGO_DB`, `MONGO_COLLECTION` | Optional database and collection names, defaulting to `scrapped_jobs` and `Careerpilot`. |
-
-The backend leaves mock mode only when the first three are all saved, so a half finished setup keeps showing the sample jobs instead of a broken page.
-
-`GET /health` (or `/api/health` on the hosted demo) reports whether the backend is in mock or live mode, which of MongoDB, the Activepieces webhook and the Groq key are configured, and `missing`, the variables live mode still needs. It only answers yes or no for each service and never shows a connection string, webhook address or key. MongoDB counts as configured once `MONGO_URI` points somewhere other than the local default. The live check fails when `ready` is false.
-
-**Resume scoring**
-
-In live mode `/trigger` scores the resume against the jobs it just saved with Groq `openai/gpt-oss-20b`, replacing the old Activepieces resume match webhook. `Project/resume_scoring.py` asks the model for three parts of the fit from 0 to 100 and works out the overall `resumeScore` from fixed weights, so the breakdown always adds up to the number shown.
-
-| Part | Weight | What it measures |
-| --- | --- | --- |
-| Skills | 50% | Required skills the resume shows |
-| Experience | 35% | How close past work is to the job's duties and level |
-| Education | 15% | Degrees, coursework or certifications the job asks for |
-
-Each scored job gets `resumeScore`, `scoreBreakdown`, up to six `matchedSkills` and `missingSkills`, and a one sentence `scoreSummary`, saved on the job in MongoDB. The dashboard shows them under each score. The sample scores in mock mode follow the same weights.
-
-Scoring stays inside the Groq free tier. The resume is cut to 3,500 characters and each description to 800, three jobs go in one request with output capped at 700 tokens and low reasoning effort, and one search scores at most six jobs in two requests, about 6,100 tokens at worst, which is under 80% of the 8K tokens a minute. Scoring may use 30% of the model's daily limits, which is 300 requests and 60,000 tokens or about nine searches a day, and the mock interviews keep 50%. The day's usage is counted in a `groq_usage` collection next to the jobs, so every serverless call sees the same total. When the share is used up, or Groq answers 429, scoring stops for that search without retrying and the jobs stay unscored. Every request prints its prompt, completion and total tokens and the day's running total to the function log.
-
-**LLM keys and free tier limits**
-
-`.github/workflows/key-check.yml` sends one short prompt a day to each provider with the `GROQ_API_KEY` and `GEMINI_API_KEY` secrets, and logs the tokens each one counted. Both keys are on free tiers.
-
-| Provider | Model | Free tier limits (checked December 3, 2026) |
-| --- | --- | --- |
-| Groq | `openai/gpt-oss-20b`, for resume scoring, the interviewer and the key check | 30 requests and 8K tokens a minute, 1K requests and 200K tokens a day |
-| Gemini | `gemini-3.5-flash-lite` (2.5 Flash-Lite is closed to new users) | Shown only in the Google AI Studio dashboard for each key |
-
-**Backend and interview room addresses**
-
-The search page, the dashboard and the interview room are all pages of the Next.js app in `meet`, at `/jobs`, `/dashboard` and `/`. They reach the backend through `NEXT_PUBLIC_CAREERPILOT_API_URL`, which falls back to `http://localhost:5001` when it is not set, so nothing needs changing for local work. The old plain HTML pages are gone. On the hosted demo, `scripts/build-site.mjs` only writes a small `index.html` and `dashboard.html` that send visitors to the room's `/jobs` and `/dashboard`, using the `CAREERPILOT_MEET_URL` address the deploy passes in.
-
-Start the interview room from the `meet` folder in a second terminal. Copy `meet/.env.example` to `meet/.env.local` first and fill in your LiveKit project URL, API key and API secret.
+Then start the web app in a second terminal. Its pages call `http://localhost:5001` unless `NEXT_PUBLIC_CAREERPILOT_API_URL` says otherwise.
 
 ```bash
 cd meet
-cp .env.example .env.local
+cp .env.example .env.local                  # LiveKit values are only needed for the room
 npm install
-npm run dev
+npm run dev                                 # http://localhost:3000/jobs
 ```
 
-The LiveKit key and secret are read only on the server, by the route that signs room tokens, through `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Older setups used names starting with `NEXT_PUBLIC_`, which Next.js copies into the browser bundle, so the room now ignores those and asks for the server-only names instead. If you had the secret under the old name anywhere public, rotate it in the LiveKit Cloud dashboard.
+For live mode, copy `Project/.env.example` to `Project/.env` and fill in MongoDB, the Activepieces webhook and a Groq key, then start the backend without `CAREERPILOT_MOCK`. The interviewer has its own `.env.example` and setup notes in `interview_agent/README.md`, and it needs a LiveKit server, either local through Docker or LiveKit Cloud.
 
-The mock interview agents in `interview_agent/` need a LiveKit server, which you can run locally with Docker or point at LiveKit Cloud.
+Hosts run the backend with gunicorn, which reads `Project/gunicorn.conf.py` and listens on `PORT`. It keeps one worker with a few threads, because the interviewer processes are tracked inside that worker.
+
+## Settings
+
+Every setting is read from the environment, and the three `.env.example` files describe each one in more detail. Real `.env` files are ignored by git.
+
+| Variable | Where | What it is |
+| --- | --- | --- |
+| `CAREERPILOT_MOCK` | backend | Set to `1` to replay the sample data instead of calling any service |
+| `MONGO_URI` | backend | MongoDB connection string, and a free Atlas M0 cluster is enough |
+| `MONGO_DB`, `MONGO_COLLECTION` | backend | Optional names, defaulting to `scrapped_jobs` and `Careerpilot` |
+| `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | backend | Webhook that `/upload_resume` posts to |
+| `GROQ_API_KEY` | backend, interviewer | Groq key for resume scoring and the interview |
+| `CAREERPILOT_JOB_BOARDS` | backend | Boards to search, written as `kind:slug=Name` pairs separated by commas |
+| `CAREERPILOT_ALLOWED_ORIGINS` | backend | Frontend addresses allowed to call the backend from a browser |
+| `CAREERPILOT_INTERVIEWS_PER_DAY` | interviewer | How many interviews share the daily Groq allowance, 2 by default |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | web app, interviewer | LiveKit server settings, read only on the server |
+| `NEXT_PUBLIC_CAREERPILOT_API_URL` | web app | Address of the backend, safe to expose to the browser |
+
+The backend only leaves mock mode on the host when `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` and `GROQ_API_KEY` are all set, so a half finished setup keeps showing sample jobs instead of a broken page. `GET /health` lists whichever of them are still missing. The LiveKit key and secret must never get a `NEXT_PUBLIC_` prefix, because Next.js copies those variables into the code that ships to the browser.
+
+## Free tier models and limits
+
+Every key is on a free tier, so each call is sized to fit inside the published limits.
+
+| Provider | Model | Used for | Free tier limits |
+| --- | --- | --- | --- |
+| Groq | `openai/gpt-oss-20b` | Resume scoring, the interviewer's replies, the key check | 30 requests and 8K tokens a minute, 1K requests and 200K tokens a day |
+| Groq | `whisper-large-v3-turbo` | The interviewer's ears | 2,000 requests a day, as Groq reported to the key check |
+| Groq | `canopylabs/orpheus-v1-english` | The interviewer's voice | 100 requests and 3,600 tokens a day, 200 characters a request |
+| Gemini | `gemini-3.5-flash-lite` | The daily key check | Shown only in the Google AI Studio dashboard for each key |
+
+The Groq figures are the Developer plan base limits on Groq's rate limits page, checked December 3, 2026, which the free tier never goes above. Resume scoring may use 30% of the GPT-OSS daily allowance and the interviews 50%, which leaves room for mistakes. A search cuts the resume to 3,500 characters and each description to 800, scores three jobs per request with output capped at 700 tokens, and stops after six jobs, so it costs about 6,100 tokens at most. The day's total lives in a `groq_usage` collection so every serverless call sees the same count. When the share runs out or Groq answers 429, scoring stops without retrying and the jobs stay unscored. Each request logs its tokens to the function log, and the interviewer logs what each model used when a session ends.
+
+Resume scores combine three parts with fixed weights, so the breakdown always adds up to the number on the dashboard. Skills count for 50%, experience for 35% and education for 15%, and each job also gets up to six matched and missing skills with a one sentence summary.
+
+## Tests
+
+The Python tests cover the backend, the interviewer helpers and the deploy scripts. They block the network, so they run anywhere in a few seconds.
+
+```bash
+pip install -r Project/requirements.txt -r scripts/requirements.txt pytest
+python -m pytest -q
+```
+
+The web app has a typecheck, Vitest unit tests and a production build.
+
+```bash
+cd meet
+npm ci
+npx tsc --noEmit && npm test && npm run build
+```
+
+`.github/workflows/ci.yml` runs all of that, plus a build of the static demo, on every push and pull request without any secrets.
+
+## Deploys and checks
+
+`.github/workflows/deploy.yml` publishes on every push to `main`. It runs the tests, deploys the backend and two small redirect pages to the `careerpilot-demo` Vercel project, deploys `meet` to `careerpilot-meet`, then republishes the first project so it points at the room. It finishes with `.github/scripts/live_check.py`, which asks every hosted page and API for a real answer, and `.github/scripts/browser_check.py`, which opens the search page and dashboard in headless Chromium at desktop and phone width. A deploy only counts as working when both pass.
+
+The repository secrets it reads are `VERCEL_TOKEN`, `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK`, `GROQ_API_KEY`, and optionally the three LiveKit values. Without LiveKit the room still loads, and joining explains what is missing.
+
+`.github/workflows/pages.yml` builds a static copy of the same pages for GitHub Pages, answering the backend calls from a recording of the mock backend. It needs no secret and publishes to the `gh-pages` branch. GitHub Pages has to be switched on once in the repository settings before https://rohitdurbha.github.io/CareerPilot/ serves it, and until then the run ends with a warning instead of failing.
+
+`.github/workflows/key-check.yml` sends one tiny request to each model every day, so a key or model that stops working shows up as a failed run rather than a broken feature.
+
+## Roadmap
+
+`ROADMAP.md` tracks what is done, what is next and anything that still needs the owner's accounts.
