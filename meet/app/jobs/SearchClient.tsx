@@ -8,6 +8,7 @@ import type { JobBoardsResponse } from '@/lib/jobs';
 import {
   dashboardHref,
   fetchOpenings,
+  matchOpenings,
   savePrefs,
   submitSearch,
   type SearchPrefs,
@@ -52,9 +53,12 @@ export function SearchClient() {
     setSearched(prefs);
     setMessage({ text: 'Searching and scoring your matches…', ok: true });
 
-    // Real postings from the public job boards load next to the resume match.
+    // Real postings from the public job boards, ranked by the skills the
+    // resume names. The plain openings stand in when the match is not
+    // available, as in the static copy, which has no backend to read the PDF.
     setOpenings({ state: 'loading' });
-    fetchOpenings(prefs.keyword, prefs.location)
+    matchOpenings(prefs, resume, resume.name)
+      .catch(() => fetchOpenings(prefs.keyword, prefs.location))
       .then((data) => setOpenings({ state: 'ready', data }))
       .catch(() => setOpenings({ state: 'failed' }));
 
@@ -118,7 +122,7 @@ export function SearchClient() {
         <section className={styles.openings} aria-live="polite">
           <h2>Live openings</h2>
           {openings.state === 'loading' && (
-            <p className={styles.muted}>Looking for live openings…</p>
+            <p className={styles.muted}>Matching your resume against live openings…</p>
           )}
           {openings.state === 'failed' && (
             <p className={styles.muted}>Live openings are not available here right now.</p>

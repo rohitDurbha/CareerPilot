@@ -10,8 +10,11 @@ import {
   jobDescription,
   jobLocation,
   jobTitle,
+  openingMatch,
   openingsSummary,
   overallScore,
+  resumeSkillsSummary,
+  skillMatchLabel,
   postedLabel,
   safeLink,
   scoreClass,
@@ -131,15 +134,18 @@ export function OpeningsList({
   location: string;
 }) {
   const jobs = (data.jobs || []).slice(0, MAX_OPENINGS);
+  const resumeLine = resumeSkillsSummary(data);
   return (
     <>
       <p className={styles.muted}>{openingsSummary(data, keyword, location)}</p>
+      {resumeLine && <p className={styles.muted}>{resumeLine}</p>}
       <ul className={styles.openingsList}>
         {jobs.map((job, index) => {
           const href = safeLink(job.companyUrl, true);
           const meta = [job.companyName, job.location, postedLabel(job.publishedAt)]
             .filter(Boolean)
             .join(' · ');
+          const match = openingMatch(job);
           return (
             <li key={job.jobId || `${index}`} className={styles.opening}>
               {href ? (
@@ -155,6 +161,23 @@ export function OpeningsList({
                 <span className={styles.openingTitle}>{job.jobTitle || 'Untitled role'}</span>
               )}
               <span className={styles.openingMeta}>{meta}</span>
+              {match && (
+                <div className={styles.openingMatch}>
+                  <span className={`${styles.openingScore} ${styles[scoreClass(match.score)]}`}>
+                    {skillMatchLabel(match)}
+                  </span>
+                  {match.matched.length > 0 && (
+                    <span className={`${styles.skills} ${styles.matched}`}>
+                      Has {match.matched.join(', ')}
+                    </span>
+                  )}
+                  {match.missing.length > 0 && (
+                    <span className={`${styles.skills} ${styles.missing}`}>
+                      Missing {match.missing.join(', ')}
+                    </span>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

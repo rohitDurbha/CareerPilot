@@ -32,12 +32,16 @@ export interface Job {
   matchedSkills?: unknown;
   missingSkills?: unknown;
   scoreSummary?: unknown;
+  /** Share of the job's named skills the resume names, from /match_openings. */
+  skillMatch?: number | string | null;
 }
 
 export interface JobBoardsResponse {
   count?: number;
   total?: number;
   jobs?: Job[];
+  /** Skills found in the resume, when the openings were matched against one. */
+  resumeSkills?: unknown;
 }
 
 export type ScoreClass = 'high' | 'medium' | 'low' | 'none';
@@ -155,6 +159,39 @@ export function openingsPath(keyword: string, location: string, limit = MAX_OPEN
     limit: String(limit),
   });
   return `/job_boards?${params.toString()}`;
+}
+
+export interface OpeningMatch {
+  /** 0 to 100, or null when the posting names none of the listed skills. */
+  score: number | null;
+  matched: string[];
+  missing: string[];
+}
+
+/** The skill match /match_openings added to an opening, or null for a plain opening. */
+export function openingMatch(job: Job): OpeningMatch | null {
+  if (!job || !('skillMatch' in job)) return null;
+  return {
+    score: asScore(job.skillMatch),
+    matched: skillList(job.matchedSkills),
+    missing: skillList(job.missingSkills),
+  };
+}
+
+export function skillMatchLabel(match: OpeningMatch): string {
+  return match.score === null ? 'No listed skills' : `${match.score}% skill match`;
+}
+
+/** One line naming the skills found in the resume, or '' when it was not matched. */
+export function resumeSkillsSummary(data: JobBoardsResponse): string {
+  if (!data || !('resumeSkills' in data)) return '';
+  const skills = Array.isArray(data.resumeSkills)
+    ? data.resumeSkills.filter((item): item is string => typeof item === 'string' && item !== '')
+    : [];
+  if (!skills.length) {
+    return 'We could not find any skills from our list in your resume, so each opening shows what it asks for.';
+  }
+  return `Your resume names ${skills.join(', ')}. Openings are ranked by how many of their listed skills you have.`;
 }
 
 export function postedLabel(iso: string | undefined, now: number = Date.now()): string {

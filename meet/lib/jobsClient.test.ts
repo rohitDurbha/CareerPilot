@@ -4,6 +4,7 @@ import {
   fetchLatestJobs,
   fetchOpenings,
   loadPrefs,
+  matchOpenings,
   savePrefs,
   startInterviewAgents,
   submitSearch,
@@ -38,6 +39,39 @@ describe('backend calls', () => {
       'https://demo.example/api/job_boards?keyword=Engineer&location=Remote&limit=10',
     );
     expect(data).toEqual({ count: 2, total: 2, jobs: [{ jobTitle: 'A' }, { jobTitle: 'B' }] });
+  });
+
+  it('posts the resume to be matched against live openings', async () => {
+    vi.stubEnv('NEXT_PUBLIC_CAREERPILOT_API_URL', 'https://demo.example/api');
+    const fetchImpl = vi.fn((_url: string, _init?: RequestInit) =>
+      answer({ jobs: [{ jobTitle: 'A', skillMatch: 50 }], resumeSkills: ['Python'] }),
+    );
+    const data = await matchOpenings(
+      { keyword: 'Engineer', location: 'Remote' },
+      new Blob(['%PDF'], { type: 'application/pdf' }),
+      'resume.pdf',
+      fetchImpl,
+    );
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://demo.example/api/match_openings');
+    expect(init?.method).toBe('POST');
+    const form = init?.body as FormData;
+    expect(form.get('keyword')).toBe('Engineer');
+    expect(form.get('limit')).toBe('10');
+    expect((form.get('resume') as File).name).toBe('resume.pdf');
+    expect(data).toEqual({
+      count: 1,
+      total: 1,
+      jobs: [{ jobTitle: 'A', skillMatch: 50 }],
+      resumeSkills: ['Python'],
+    });
+  });
+
+  it('fails a resume match the backend refused, so the page can fall back', async () => {
+    const call = matchOpenings({ keyword: '', location: '' }, new Blob(['x']), 'resume.pdf', () =>
+      answer({ error: 'Upload your resume as a PDF' }, 400),
+    );
+    await expect(call).rejects.toThrow('400');
   });
 
   it('posts the search with the resume as a form', async () => {

@@ -1,5 +1,11 @@
 import { careerpilotApiUrl } from './careerpilotApi';
-import { jobsFromResponse, openingsPath, type Job, type JobBoardsResponse } from './jobs';
+import {
+  MAX_OPENINGS,
+  jobsFromResponse,
+  openingsPath,
+  type Job,
+  type JobBoardsResponse,
+} from './jobs';
 import { backendFetch, type FetchLike } from './staticDemo';
 
 const PREFS_KEYS = { keyword: 'cp_role', location: 'cp_location' } as const;
@@ -31,6 +37,35 @@ export async function fetchOpenings(
   const data = (await readJson(response)) as JobBoardsResponse;
   const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
   return { count: data?.count ?? jobs.length, total: data?.total ?? jobs.length, jobs };
+}
+
+/**
+ * Live openings ranked against the resume by /match_openings, which needs no
+ * key and saves nothing.
+ */
+export async function matchOpenings(
+  prefs: SearchPrefs,
+  resume: Blob,
+  resumeName: string,
+  fetchImpl: FetchLike = backendFetch,
+): Promise<JobBoardsResponse> {
+  const form = new FormData();
+  form.append('keyword', prefs.keyword);
+  form.append('location', prefs.location);
+  form.append('limit', String(MAX_OPENINGS));
+  form.append('resume', resume, resumeName);
+  const response = await fetchImpl(careerpilotApiUrl('/match_openings'), {
+    method: 'POST',
+    body: form,
+  });
+  const data = (await readJson(response)) as JobBoardsResponse;
+  const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
+  return {
+    count: data?.count ?? jobs.length,
+    total: data?.total ?? jobs.length,
+    jobs,
+    resumeSkills: Array.isArray(data?.resumeSkills) ? data.resumeSkills : [],
+  };
 }
 
 /** Send the search and resume to /trigger, which saves and scores the jobs. */

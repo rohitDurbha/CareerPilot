@@ -6,7 +6,10 @@ import {
   jobsFromResponse,
   jobTitle,
   openingsPath,
+  openingMatch,
   openingsSummary,
+  resumeSkillsSummary,
+  skillMatchLabel,
   overallScore,
   postedLabel,
   safeLink,
@@ -121,5 +124,28 @@ describe('job board openings', () => {
     expect(openingsSummary({ count: 3, total: 3 }, '', '')).toBe(
       '3 live openings from public company job boards.',
     );
+  });
+});
+
+describe('resume skill match on openings', () => {
+  it('reads the match only from matched openings', () => {
+    expect(openingMatch({ jobTitle: 'Plain opening' })).toBeNull();
+    expect(
+      openingMatch({ skillMatch: 66.6, matchedSkills: ['Python', 3], missingSkills: ['Go'] }),
+    ).toEqual({ score: 67, matched: ['Python'], missing: ['Go'] });
+    expect(openingMatch({ skillMatch: null })).toEqual({ score: null, matched: [], missing: [] });
+  });
+
+  it('labels the match and postings that list no known skill', () => {
+    expect(skillMatchLabel({ score: 67, matched: [], missing: [] })).toBe('67% skill match');
+    expect(skillMatchLabel({ score: null, matched: [], missing: [] })).toBe('No listed skills');
+  });
+
+  it('names the resume skills only when the openings were matched', () => {
+    expect(resumeSkillsSummary({ count: 1 })).toBe('');
+    expect(resumeSkillsSummary({ resumeSkills: ['Python', 'SQL', 7] })).toBe(
+      'Your resume names Python, SQL. Openings are ranked by how many of their listed skills you have.',
+    );
+    expect(resumeSkillsSummary({ resumeSkills: [] })).toMatch(/could not find any skills/);
   });
 });
