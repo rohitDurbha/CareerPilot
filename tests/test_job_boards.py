@@ -246,3 +246,64 @@ def test_board_setting_comes_from_the_environment(monkeypatch, tmp_path):
     assert config.load_settings(env_file=tmp_path / "none.env").job_boards == "ashby:linear"
     monkeypatch.delenv("CAREERPILOT_JOB_BOARDS")
     assert config.load_settings(env_file=tmp_path / "none.env").job_boards == job_boards.DEFAULT_JOB_BOARDS
+
+
+# --- The /match_openings route ---
+
+
+def post_match(backend, data=None, with_resume=True):
+    import io
+
+    form = {"keyword": "", "location": "", **(data or {})}
+    if with_resume:
+        form["resume"] = (io.BytesIO(b"%PDF-1.4 resume"), "resume.pdf")
+    return backend.app.test_client().post(
+        "/match_openings", data=form, content_type="multipart/form-data"
+    )
+
+
+@pytest.mark.parametrize("fixture", ["backend", "mock_backend"])
+def test_match_ranks_openings_by_the_resumes_skills_in_both_modes(request, monkeypatch, fixture):
+    backend = request.getfixturevalue(fixture)
+    use_boards(monkeypatch, backend, BOARDS_TEXT, all_boards_fetch())
+    response = post_match(backend)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    body = response.get_json()
+    assert body["count"] == len(body["jobs"]) > 0
+    # The stand-in resume says "Python, SQL and five years of analytics".
+    assert body["resumeSkills"] == ["Python", "SQL"]
+    for job in body["jobs"]:
+        assert {"jobId", "jobTitle", "skillMatch", "matchedSkills", "missingSkills"} <= set(job)
+    scores = [job["skillMatch"] for job in body["jobs"] if job["skillMatch"] is not None]
+    assert scores == sorted(scores, reverse=True)
+    assert all(job["skillMatch"] is None for job in body["jobs"][len(scores):])
+
+
+def test_match_needs_a_resume(monkeypatch, backend):
+    use_boards(monkeypatch, backend, BOARDS_TEXT, all_boards_fetch())
+    response = post_match(backend, with_resume=False)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Resume file missing"
+
+
+def test_match_refuses_a_file_that_is_not_a_pdf(monkeypatch, backend):
+    def unreadable(_file):
+        raise ValueError("EOF marker not found")
+
+    monkeypatch.setattr(backend, "PdfReader", unreadable)
+    use_boards(monkeypatch, backend, BOARDS_TEXT, all_boards_fetch())
+    response = post_match(backend)
+    assert response.status_code == 400
+    assert response.get_json()["error"].startswith("Upload your resume as a PDF")
+
+
+@pytest.mark.parametrize("limit", ["0", "abc", "21"])
+def test_match_refuses_bad_limits(backend, limit):
+    assert post_match(backend, {"limit": limit}).status_code == 400
+
+
+def test_match_reports_when_every_board_fails(monkeypatch, backend):
+    failing = fake_fetch({job_boards.parse_boards("ashby:exampleashby")[0].url: OSError("down")})
+    use_boards(monkeypatch, backend, "ashby:exampleashby", failing)
+    assert post_match(backend).status_code == 502

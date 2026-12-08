@@ -14,6 +14,7 @@ from pymongo import MongoClient, UpdateOne
 import job_boards
 import mock_workflows
 import resume_scoring
+import skill_match
 from config import MissingSettingError, load_settings, service_status
 
 # --- Configuration and clients ---
@@ -388,6 +389,53 @@ def job_board_search():
         response.headers["Cache-Control"] = "public, s-maxage=900, stale-while-revalidate=3600"
     else:
         response.headers["Cache-Control"] = "no-store"
+    return response, (200 if answered else 502)
+
+MATCH_DEFAULT_LIMIT = 10
+MATCH_MAX_LIMIT = 20
+
+
+@app.route("/match_openings", methods=["POST"])
+def match_openings():
+    """Rank live board openings by how many of their skills the resume names.
+
+    Takes the same form as /trigger (keyword, location and a PDF resume) and
+    answers with the openings and each one's skill match from
+    Project/skill_match.py. It needs no key, saves nothing and works the same
+    in mock and live mode, so every visitor of the hosted demo sees their own
+    resume matched against real postings.
+    """
+    keyword = request.form.get("keyword", "").strip()[:100]
+    location = request.form.get("location", "").strip()[:100]
+    raw_limit = request.form.get("limit", str(MATCH_DEFAULT_LIMIT))
+    if not raw_limit.isdigit() or not 1 <= int(raw_limit) <= MATCH_MAX_LIMIT:
+        return jsonify({"error": f"limit must be a whole number from 1 to {MATCH_MAX_LIMIT}"}), 400
+    if "resume" not in request.files:
+        return jsonify({"error": "Resume file missing"}), 400
+    resume_text = read_resume_text(request.files["resume"])
+    if not resume_text.strip():
+        return jsonify({"error": "Resume seems empty or could not be read."}), 400
+    try:
+        boards = job_boards.parse_boards(settings.job_boards)
+    except job_boards.BoardConfigError as error:
+        return jsonify({"error": "CAREERPILOT_JOB_BOARDS is not valid", "details": str(error)}), 503
+    if not boards:
+        return jsonify({"error": "CAREERPILOT_JOB_BOARDS names no job boards"}), 503
+
+    found = job_boards.search(boards, keyword, location, int(raw_limit))
+    ranked = skill_match.rank_openings(resume_text, found["jobs"])
+    body = {
+        "count": len(ranked["jobs"]),
+        "total": found["total"],
+        "jobs": ranked["jobs"],
+        "resumeSkills": ranked["resumeSkills"],
+        "boards": found["boards"],
+        "received": {"keyword": keyword, "location": location},
+    }
+    answered = any(board["ok"] for board in found["boards"])
+    response = jsonify(body)
+    # The answer depends on the visitor's resume, so no cache may keep it.
+    response.headers["Cache-Control"] = "no-store"
     return response, (200 if answered else 502)
 
 # --- Synchronous /latest_jobs endpoint using PyMongo ---

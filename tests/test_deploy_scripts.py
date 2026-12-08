@@ -49,9 +49,29 @@ def test_production_url_falls_back_to_the_deployment_address(capsys):
     assert capsys.readouterr().out.strip() == "https://one-off.vercel.app"
 
 
+class Answers(dict):
+    """Canned answers by URL that also stand in for live_check.fetch.
+
+    A POST must carry the sample resume form, so a check that forgets to send
+    it fails instead of passing on a GET.
+    """
+
+    def __call__(self, url, form=None):
+        if url.endswith("/api/match_openings") and form is not live_check.MATCH_FORM:
+            return 405, "Method Not Allowed"
+        return self[url]
+
+
+MATCH_ANSWER = (
+    '{"count": 2, "total": 9, "resumeSkills": ["Python", "SQL"], "jobs": ['
+    '{"jobTitle": "Backend Engineer", "skillMatch": 67}, {"jobTitle": "Recruiter", "skillMatch": null}]}'
+)
+
+
 def _site_answers(meet_url=MEET):
     redirect = '<script>location.replace("%s/jobs" + location.search);</script>' % meet_url
-    return {
+    return Answers({
+        SITE + "/api/match_openings": (200, MATCH_ANSWER),
         SITE + "/": (200, redirect),
         SITE + "/dashboard.html": (200, redirect.replace("/jobs", "/dashboard")),
         SITE + "/api/": (200, "Backend is running"),
@@ -68,21 +88,21 @@ def _site_answers(meet_url=MEET):
         MEET + "/jobs": (200, '<input id="keyword" name="keyword"/>'),
         MEET + "/dashboard": (200, "<h1>Your job matches</h1>"),
         MEET + "/avatars/interviewer.glb": (200, "glTF\x02\x00\x00\x00"),
-    }
+    })
 
 
 def test_live_check_passes_for_the_site_and_the_room():
     answers = _site_answers()
-    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__) == []
+    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == []
 
 
 def test_live_check_without_a_room_skips_the_room_checks():
     answers = _site_answers()
     asked = []
 
-    def fetch(url):
+    def fetch(url, form=None):
         asked.append(url)
-        return answers[url]
+        return answers(url, form)
 
     assert live_check.run(SITE + "/", attempts=1, pause=0, fetch=fetch) == []
     assert not any(url.startswith(MEET) for url in asked)
@@ -90,7 +110,7 @@ def test_live_check_without_a_room_skips_the_room_checks():
 
 def test_live_check_fails_when_the_pages_point_at_another_room():
     answers = _site_answers(meet_url="http://localhost:3000")
-    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
     assert failed == ["room link"]
 
 
@@ -98,14 +118,14 @@ def test_live_check_fails_when_the_room_pages_are_missing():
     answers = _site_answers()
     answers[MEET + "/jobs"] = (404, "This page could not be found.")
     answers[MEET + "/dashboard"] = (200, "<html>an older room build</html>")
-    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
     assert failed == ["room search", "room dashboard"]
 
 
 def test_live_check_fails_when_the_room_health_is_broken():
     answers = _site_answers()
     answers[MEET + "/api/health"] = (500, "Internal Server Error")
-    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
     assert failed == ["room health"]
 
 
@@ -133,7 +153,7 @@ def test_interview_room_uploads_no_local_secrets():
 def test_live_check_fails_when_the_backend_is_missing_a_service():
     answers = _site_answers()
     answers[SITE + "/api/health"] = (200, '{"mode": "live", "ready": false, "missing": ["MONGO_URI"]}')
-    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
     assert failed == ["backend health"]
 
 
@@ -230,14 +250,67 @@ def test_interview_room_uses_a_patched_next_release():
 def test_live_check_fails_when_the_room_avatar_is_missing():
     answers = _site_answers()
     answers[MEET + "/avatars/interviewer.glb"] = (404, "Not Found")
-    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
     assert failed == ["room avatar"]
 
 
 def test_live_check_needs_real_jobs_from_the_job_boards(capsys):
     answers = _site_answers()
-    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__) == []
+    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == []
     assert "ashby:linear 9 jobs, lever:x failed with HTTP 404" in capsys.readouterr().out
     answers[SITE + "/api/job_boards?keyword=engineer&limit=5"] = (200, '{"count": 0, "jobs": []}')
-    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers.__getitem__)
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
     assert failed == ["job boards"]
+
+
+def test_live_check_posts_a_sample_resume_and_reports_the_match(capsys):
+    answers = _site_answers()
+    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == []
+    out = capsys.readouterr().out
+    assert "resume skills Python, SQL; 1 of 2 openings scored, best 67% for 'Backend Engineer'" in out
+
+
+def test_live_check_fails_when_the_resume_match_is_missing_or_unscored():
+    answers = _site_answers()
+    answers[SITE + "/api/match_openings"] = (404, "Not Found")
+    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == ["resume match"]
+    answers[SITE + "/api/match_openings"] = (200, '{"count": 1, "resumeSkills": ["Python"], "jobs": [{}]}')
+    assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == ["resume match"]
+
+
+def test_the_sample_resume_is_a_pdf_the_backend_can_match(monkeypatch, mock_backend):
+    """Send the live check's own form through the real PDF reader and route."""
+    import dataclasses
+    import io
+
+    import job_boards
+    from PyPDF2 import PdfReader
+
+    monkeypatch.setattr(mock_backend, "PdfReader", PdfReader)
+    monkeypatch.setattr(
+        mock_backend, "settings", dataclasses.replace(mock_backend.settings, job_boards="ashby:example=Example")
+    )
+    posting = {
+        "jobs": [
+            {
+                "id": "1",
+                "title": "Software Engineer",
+                "location": "Remote",
+                "descriptionPlain": "Python, Go and Kubernetes",
+                "jobUrl": "https://jobs.example/1",
+                "publishedAt": "2026-12-01T00:00:00Z",
+            }
+        ]
+    }
+    monkeypatch.setattr(job_boards, "fetch_json", lambda url: posting)
+
+    form = dict(live_check.MATCH_FORM)
+    form["resume"] = (io.BytesIO(form["resume"]), "resume.pdf")
+    response = mock_backend.app.test_client().post(
+        "/match_openings", data=form, content_type="multipart/form-data"
+    )
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert live_check.resume_matched(response.get_data(as_text=True))
+    job = response.get_json()["jobs"][0]
+    assert job["skillMatch"] == 33
+    assert job["missingSkills"] == ["Go", "Kubernetes"]

@@ -11,7 +11,8 @@ recorded demo-api.json, add --static instead
 
     python .github/scripts/live_check.py https://rohitdurbha.github.io/CareerPilot --static
 
-Every request is read only, so it is safe to run at any time. The script prints
+Every request is read only, so it is safe to run at any time. The one POST
+sends a tiny made up PDF resume to /api/match_openings, which saves nothing. The script prints
 one line per check, retries a few times while a fresh deploy warms up, and
 exits with status 1 when any check still fails.
 """
@@ -25,8 +26,59 @@ import urllib.error
 import urllib.request
 
 
-def fetch(url, timeout=60):
-    request = urllib.request.Request(url, headers={"User-Agent": "careerpilot-live-check"})
+def resume_pdf(text):
+    """Return a one page PDF whose only content is ``text`` in Helvetica.
+
+    The resume match check uploads it, so the live check needs no file and no
+    PDF package.
+    """
+    safe = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({safe}) Tj ET".encode("latin-1")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
+def multipart(form):
+    """Encode ``form`` as multipart/form-data. A bytes value is sent as resume.pdf."""
+    boundary = "careerpilot-live-check-boundary"
+    body = bytearray()
+    for name, value in form.items():
+        body += f"--{boundary}\r\n".encode()
+        if isinstance(value, bytes):
+            body += (
+                f'Content-Disposition: form-data; name="{name}"; filename="resume.pdf"\r\n'
+                "Content-Type: application/pdf\r\n\r\n"
+            ).encode() + value
+        else:
+            body += f'Content-Disposition: form-data; name="{name}"\r\n\r\n{value}'.encode()
+        body += b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
+    return bytes(body), f"multipart/form-data; boundary={boundary}"
+
+
+def fetch(url, form=None, timeout=60):
+    """GET ``url``, or POST ``form`` to it as multipart/form-data when given."""
+    headers = {"User-Agent": "careerpilot-live-check"}
+    data = None
+    if form is not None:
+        data, headers["Content-Type"] = multipart(form)
+    request = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8", "replace")
@@ -42,6 +94,37 @@ def jobs_listed(body):
     except ValueError:
         return False
     return data.get("count", 0) > 0 and len(data.get("jobs") or []) == data["count"]
+
+
+def resume_matched(body):
+    """The openings came back with a skill match and the resume's own skills."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return False
+    jobs = data.get("jobs") or []
+    return (
+        jobs_listed(body)
+        and "Python" in (data.get("resumeSkills") or [])
+        and all("skillMatch" in job for job in jobs)
+    )
+
+
+def match_summary(body):
+    data = json.loads(body)
+    scored = [job for job in data["jobs"] if job.get("skillMatch") is not None]
+    best = scored[0] if scored else None
+    top = f", best {best['skillMatch']}% for {best.get('jobTitle')!r}" if best else ""
+    return f"resume skills {', '.join(data['resumeSkills'])}; {len(scored)} of {len(data['jobs'])} openings scored{top}"
+
+
+# A made up resume, sent to /api/match_openings to prove the match works end to end.
+MATCH_FORM = {
+    "keyword": "engineer",
+    "location": "",
+    "limit": "5",
+    "resume": resume_pdf("Sample Resume. Software engineer with Python, SQL, React, AWS and Docker."),
+}
 
 
 def backend_ready(body):
@@ -60,7 +143,12 @@ CHECKS = [
     ("backend health", "/api/health", lambda s, b: s == 200 and backend_ready(b)),
     # Real postings from the public Greenhouse, Lever and Ashby boards.
     ("job boards", "/api/job_boards?keyword=engineer&limit=5", lambda s, b: s == 200 and jobs_listed(b)),
+    # The same openings ranked against a sample resume, with no key needed.
+    ("resume match", "/api/match_openings", lambda s, b: s == 200 and resume_matched(b)),
 ]
+
+# Checks that POST a form instead of a plain GET.
+FORMS = {"resume match": MATCH_FORM}
 
 
 def board_summary(body):
@@ -75,7 +163,7 @@ def board_summary(body):
     )
 
 
-NOTES = {"job boards": board_summary}
+NOTES = {"job boards": board_summary, "resume match": match_summary}
 
 
 def health_ok(body):
@@ -131,7 +219,8 @@ def run(site, meet=None, attempts=5, pause=10, fetch=fetch, static=False):
     failed = []
     for name, url, passes in plan(site, meet, static):
         for attempt in range(1, attempts + 1):
-            status, body = fetch(url)
+            form = FORMS.get(name)
+            status, body = fetch(url, form) if form else fetch(url)
             if passes(status, body):
                 print(f"ok    {name:16} {url} answered {status}")
                 if name in NOTES:
