@@ -184,12 +184,29 @@ def test_orpheus_terms_not_accepted_is_explained(calls, audio, capsys):
     body = b'{"error": {"message": "The model requires terms acceptance", "code": "model_terms_required"}}'
     audio_answers["audio/speech"] = [(400, body, {})]
 
+    # Accepting the terms is a one time setup step, so it warns and stays green.
+    assert key_check.main(KEYS) == 0
+
+    out = capsys.readouterr().out
+    assert "::warning::Groq canopylabs/orpheus-v1-english needs its terms accepted" in out
+    assert "::error::" not in out
+    # Whisper is still checked, on a short silent clip instead.
+    assert 'Groq whisper-large-v3-turbo ok' in out
+
+
+def test_terms_warning_does_not_hide_a_real_failure(calls, audio, capsys):
+    _, answers = calls
+    answers["groq"] = [GROQ_OK]
+    answers["gemini-3.5-flash-lite"] = [(401, {"error": {"message": "bad key"}})]
+    _, audio_answers = audio
+    body = b'{"error": {"message": "The model requires terms acceptance", "code": "model_terms_required"}}'
+    audio_answers["audio/speech"] = [(400, body, {})]
+
     assert key_check.main(KEYS) == 1
 
     out = capsys.readouterr().out
-    assert "::error::Groq canopylabs/orpheus-v1-english needs its terms accepted" in out
-    # Whisper is still checked, on a short silent clip instead.
-    assert 'Groq whisper-large-v3-turbo ok' in out
+    assert "::warning::Groq canopylabs/orpheus-v1-english needs its terms accepted" in out
+    assert "::error::Gemini gemini-3.5-flash-lite the key was rejected (401)" in out
 
 
 def test_whisper_failure_fails_the_run(calls, audio, capsys):

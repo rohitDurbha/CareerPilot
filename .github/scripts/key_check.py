@@ -5,6 +5,11 @@ one short request with a capped answer, so a daily run uses a negligible share
 of the free tier. The script prints the model used and the tokens or rate limit
 headers each provider reported, and exits with status 1 when any check fails.
 
+A model whose terms have not been accepted yet in the Groq console is a one
+time setup step for Rohit, not a broken key, so it is printed as a warning and
+leaves the run green. Otherwise the run would stay red every day until that
+step is done and hide a key that really stops working in the meantime.
+
 The interviewer's voice models are checked too. Orpheus speaks one short
 sentence and Whisper transcribes that same audio, so each voice model gets one
 request a day. When Orpheus fails, Whisper hears one second of silence instead
@@ -162,6 +167,9 @@ def limits(headers):
     return ""
 
 
+TERMS_REQUIRED = "needs its terms accepted once in the Groq console playground"
+
+
 def explain(status, body):
     if status == 401:
         return "the key was rejected (401), so it is wrong or revoked"
@@ -169,7 +177,7 @@ def explain(status, body):
         return "rate limited (429), so the free tier allowance is used up for now"
     detail = body.get("error") if isinstance(body, dict) else body
     if isinstance(detail, dict) and detail.get("code") == "model_terms_required":
-        return "needs its terms accepted once in the Groq console playground"
+        return TERMS_REQUIRED
     if isinstance(detail, dict):
         detail = detail.get("message") or detail
     return f"answered {status}: {str(detail)[:300]}"
@@ -297,9 +305,13 @@ def main(env=os.environ):
                 print(line)
         except CheckFailed as error:
             failures.extend(str(error).split("\n"))
-    for failure in failures:
+    setup = [failure for failure in failures if TERMS_REQUIRED in failure]
+    errors = [failure for failure in failures if TERMS_REQUIRED not in failure]
+    for line in setup:
+        print(f"::warning::{line}")
+    for failure in errors:
         print(f"::error::{failure}")
-    return 1 if failures else 0
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
