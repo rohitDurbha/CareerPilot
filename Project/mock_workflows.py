@@ -94,8 +94,9 @@ class MockAgentProcess:
 
     pid = None
 
-    def __init__(self, args):
+    def __init__(self, args, env=None):
         self.args = list(args)
+        self.env = dict(env or {})
         self.returncode = None
 
     def poll(self):

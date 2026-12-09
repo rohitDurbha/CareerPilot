@@ -92,16 +92,17 @@ export async function submitSearch(
   }
 }
 
-/** Ask the backend to start the interviewer for one job. */
+/** Ask the backend to start the interviewer for one job in its own room. */
 export async function startInterviewAgents(
   title: string,
   description: string,
+  roomName: string,
   fetchImpl: FetchLike = backendFetch,
 ): Promise<void> {
   const response = await fetchImpl(careerpilotApiUrl('/run_agents'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ job_title: title, job_description: description }),
+    body: JSON.stringify({ job_title: title, job_description: description, room_name: roomName }),
   });
   await readJson(response);
 }

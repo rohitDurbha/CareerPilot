@@ -214,7 +214,7 @@ def refuse_subprocess(monkeypatch, backend):
         raise AssertionError("mock mode must not start the interview agents")
 
     monkeypatch.setattr(backend.subprocess, "Popen", no_popen)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": None})
+    monkeypatch.setattr(backend, "agent_procs", {})
 
 
 def test_mock_agent_process_acts_like_a_running_process():
@@ -231,16 +231,18 @@ def test_mock_agent_process_acts_like_a_running_process():
 def test_run_agents_pretends_to_start_in_mock_mode(monkeypatch, mock_backend):
     refuse_subprocess(monkeypatch, mock_backend)
     response = mock_backend.app.test_client().post(
-        "/run_agents", json={"job_title": "Data Analyst", "job_description": "SQL"}
+        "/run_agents",
+        json={"job_title": "Data Analyst", "job_description": "SQL", "room_name": "interview-mock"},
     )
 
     assert response.status_code == 200
     body = response.get_json()
     assert body["status"] == "started"
     assert body["mock"] is True
+    assert body["room_name"] == "interview-mock"
     assert body["pids"] == {"agent1": None}
     assert body["received"] == {"job_title": "Data Analyst", "job_description": "SQL"}
-    interviewer = mock_backend.agent_procs["agent1"]
+    interviewer = mock_backend.agent_procs["interview-mock"]
     assert interviewer.args[1] == mock_backend.INTERVIEWER_SCRIPT
     assert interviewer.poll() is None
 
@@ -248,27 +250,27 @@ def test_run_agents_pretends_to_start_in_mock_mode(monkeypatch, mock_backend):
 def test_cancel_stops_the_pretend_agents_in_mock_mode(monkeypatch, mock_backend):
     refuse_subprocess(monkeypatch, mock_backend)
     client = mock_backend.app.test_client()
-    client.post("/run_agents", json={})
-    response = client.get("/cancel_file1")
+    client.post("/run_agents", json={"room_name": "interview-mock"})
+    response = client.get("/cancel_file1?room=interview-mock")
 
     assert response.status_code == 200
     details = response.get_json()["details"]
-    assert details == {"agent1": "terminated"}
-    assert mock_backend.agent_procs == {"agent1": None}
+    assert details == {"interview-mock": "terminated"}
+    assert mock_backend.agent_procs == {}
 
-    again = client.get("/cancel_file1").get_json()["details"]
-    assert again == {"agent1": "not running"}
+    again = client.get("/cancel_file1?room=interview-mock").get_json()["details"]
+    assert again == {"interview-mock": "not running"}
 
 
 def test_run_agents_reports_mock_off_in_real_mode(monkeypatch, backend):
     class Proc:
         pid = 4242
 
-        def __init__(self, args):
+        def __init__(self, args, env=None):
             self.args = args
 
     monkeypatch.setattr(backend.subprocess, "Popen", Proc)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": None})
+    monkeypatch.setattr(backend, "agent_procs", {})
     body = backend.app.test_client().post("/run_agents", json={}).get_json()
 
     assert body["mock"] is False

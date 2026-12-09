@@ -17,7 +17,7 @@ Everything here is built to run on free plans. The hosting is two free Vercel pr
 | Interviewer | `interview_agent/` | LiveKit agent that listens with Whisper, answers with GPT-OSS 20B and speaks with Orpheus, all on Groq |
 | Hosting glue | `api/`, `scripts/`, `.github/` | The Vercel function wrapper, the site and static demo builds, and the workflows that test and deploy |
 
-A search starts on `/jobs`, which posts the role, location and resume to `/trigger`. In live mode the backend asks every board in `CAREERPILOT_JOB_BOARDS` at once, saves up to 50 matches to MongoDB keyed by `jobId` so a repeat search updates instead of duplicating, and scores the first six against the resume. The dashboard reads them back from `/latest_jobs`. Pressing Train on a job calls `/run_agents`, which starts the interviewer, and then opens the room inside the same app.
+A search starts on `/jobs`, which posts the role, location and resume to `/trigger`. In live mode the backend asks every board in `CAREERPILOT_JOB_BOARDS` at once, saves up to 50 matches to MongoDB keyed by `jobId` so a repeat search updates instead of duplicating, and scores the first six against the resume. The dashboard reads them back from `/latest_jobs`. Pressing Train on a job makes a fresh room name, calls `/run_agents`, which starts the interviewer in that room with the job title and description, and then opens the room inside the same app. Leaving the room stops only that room's interviewer.
 
 The backend routes are small enough to list here.
 
@@ -28,7 +28,7 @@ The backend routes are small enough to list here.
 | `GET /job_boards?keyword=data&location=remote` | Searches the public boards directly, in both modes |
 | `GET /latest_jobs` | Returns the saved jobs with their scores, newest first |
 | `POST /upload_resume` | Sends a resume to the Activepieces webhook |
-| `POST /run_agents`, `GET /cancel_file1` | Start and stop the interviewer |
+| `POST /run_agents`, `GET /cancel_file1?room=` | Start the interviewer in one room, and stop it when the candidate leaves |
 
 Job data comes from the public Greenhouse, Lever and Ashby board APIs, which list every role a company posts as JSON. They replaced an old LinkedIn crawler that broke LinkedIn's terms. A board that fails is reported with its error and never stops the search.
 

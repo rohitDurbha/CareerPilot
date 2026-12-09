@@ -19,4 +19,4 @@ pip install -r requirements.txt
 python interviewer.py connect --room test-room
 ```
 
-The backend runs the same command for you through the `/run_agents` route.
+The backend runs the same command for you through the `/run_agents` route. Each Train click on the dashboard opens its own room, named like `interview-k3v9x2m7qa`, so two candidates never share a room or an interviewer, and leaving a room stops only that room's interviewer. The backend hands the job to the interviewer as `CAREERPILOT_JOB_TITLE` and `CAREERPILOT_JOB_DESCRIPTION`, and `job_context.py` adds them to the instructions so the questions fit the job. The description is cut to 1,200 characters (about 300 tokens), because GPT-OSS 20B reads the instructions on every reply and each interview has a fixed share of the Groq free tier.

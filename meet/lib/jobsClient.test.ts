@@ -99,14 +99,15 @@ describe('backend calls', () => {
     ).rejects.toThrow('Resume seems empty');
   });
 
-  it('starts the interviewer with the job title and description', async () => {
+  it('starts the interviewer with the job title, description and room', async () => {
     const fetchImpl = vi.fn((_url: string, _init?: RequestInit) => answer({ status: 'started' }));
-    await startInterviewAgents('Analyst', 'SQL work', fetchImpl);
+    await startInterviewAgents('Analyst', 'SQL work', 'interview-abc', fetchImpl);
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toMatch(/\/run_agents$/);
     expect(JSON.parse(String(init?.body))).toEqual({
       job_title: 'Analyst',
       job_description: 'SQL work',
+      room_name: 'interview-abc',
     });
   });
 });

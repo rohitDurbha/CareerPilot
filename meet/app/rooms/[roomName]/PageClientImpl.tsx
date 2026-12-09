@@ -30,6 +30,7 @@ import { useRouter } from 'next/navigation';
 import { useSetupE2EE } from '@/lib/useSetupE2EE';
 import { useLowCPUOptimizer } from '@/lib/usePerfomanceOptimiser';
 import { careerpilotApiUrl } from '@/lib/careerpilotApi';
+import { cancelInterviewPath } from '@/lib/interviewRoom';
 import { parseConnectionDetails } from '@/lib/connectionDetails';
 import { InterviewerAvatar, RoomInterviewerAvatar } from '@/lib/InterviewerAvatar';
 
@@ -101,6 +102,7 @@ export function PageClientImpl(props: {
           connectionDetails={connectionDetails}
           userChoices={preJoinChoices}
           options={{ codec: props.codec, hq: props.hq }}
+          roomName={props.roomName}
         />
       )}
     </main>
@@ -108,6 +110,7 @@ export function PageClientImpl(props: {
 }
 
 function VideoConferenceComponent(props: {
+  roomName: string;
   userChoices: LocalUserChoices;
   connectionDetails: ConnectionDetails;
   options: {
@@ -221,7 +224,8 @@ function VideoConferenceComponent(props: {
   // const handleOnLeave = React.useCallback(() => router.push('/left'), [router]);
   const handleOnLeave = React.useCallback(() => {
   // Trigger Flask cancel endpoint when leaving
-  fetch(careerpilotApiUrl("/cancel_file1"), {
+  // Stop only this room's interviewer, so other interviews keep running.
+  fetch(careerpilotApiUrl(cancelInterviewPath(props.roomName)), {
     method: "GET",
     headers: { "Content-Type": "application/json" },
   }).then(() => {
@@ -231,7 +235,7 @@ function VideoConferenceComponent(props: {
     console.error("Error canceling agent process:", error); 
     router.push('/left');
   });
-}, [router]);
+}, [router, props.roomName]);
 
   const handleError = React.useCallback((error: Error) => {
     console.error(error);

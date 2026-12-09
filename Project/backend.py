@@ -1,5 +1,8 @@
 import asyncio
 import aiohttp
+import os
+import re
+import secrets
 import subprocess
 import sys
 import traceback
@@ -78,16 +81,62 @@ CORS(app, origins=list(settings.allowed_origins))
 def missing_setting(error):
     return jsonify({"error": "Backend is not configured", "details": str(error)}), 503
 
-# --- Globals for subprocess management ---
-agent_procs = {"agent1": None}
+# --- Interview agents, one per room ---
+
+# Each mock interview gets its own LiveKit room, so two visitors never share
+# a room or an interviewer. The dashboard names the room and the interviewer
+# for that room is kept here until the candidate leaves.
+agent_procs = {}
+
+# Lowercase letters, digits and dashes, which is safe on a command line and
+# in an address. The dashboard sends names like interview-k3v9x2m7qa.
+ROOM_NAME = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
+# The job reaches the interviewer's instructions, which GPT-OSS 20B reads on
+# every reply, so long descriptions are cut to about 300 tokens.
+JOB_TITLE_LIMIT = 200
+JOB_DESCRIPTION_LIMIT = 1200
 
 
-def launch_agent(script):
-    """Start one interview agent, or a stand-in for it in mock mode."""
-    args = [sys.executable, script, "connect", "--room", "test-room"]
+class BadRoomName(ValueError):
+    """The room name is not one the backend will pass to the interviewer."""
+
+
+def room_name_from(value):
+    """Return a checked room name, or a fresh one when none was sent."""
+    if value is None or value == "":
+        return "interview-" + secrets.token_hex(5)
+    if not isinstance(value, str) or not ROOM_NAME.fullmatch(value):
+        raise BadRoomName(
+            "room_name must be 3 to 64 lowercase letters, digits or dashes, starting with a letter or digit"
+        )
+    return value
+
+
+def launch_agent(script, room, job_title="", job_description=""):
+    """Start the interviewer in one room, or a stand-in for it in mock mode.
+
+    The job title and description reach the agent as CAREERPILOT_JOB_TITLE and
+    CAREERPILOT_JOB_DESCRIPTION, which interview_agent/job_context.py reads.
+    """
+    args = [sys.executable, script, "connect", "--room", room]
+    env = dict(os.environ)
+    env["CAREERPILOT_JOB_TITLE"] = str(job_title or "").strip()[:JOB_TITLE_LIMIT]
+    env["CAREERPILOT_JOB_DESCRIPTION"] = str(job_description or "").strip()[:JOB_DESCRIPTION_LIMIT]
     if settings.mock_mode:
-        return mock_workflows.MockAgentProcess(args)
-    return subprocess.Popen(args)
+        return mock_workflows.MockAgentProcess(args, env)
+    return subprocess.Popen(args, env=env)
+
+
+def stop_agent(proc):
+    """Stop one agent process and say what happened."""
+    if proc is None or proc.poll() is not None:
+        return "not running"
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+        return "terminated"
+    except Exception as e:
+        return f"error terminating: {e}"
 
 # --- Helper async functions ---
 
@@ -264,13 +313,20 @@ def upload_resume():
 
 @app.route("/run_agents", methods=["POST"])
 def run_agents():
-    global agent_procs
     try:
-        data = request.get_json(force=True)  # Parse JSON from POST body
+        data = request.get_json(force=True, silent=True) or {}
         job_title = data.get("job_title", "")
         job_description = data.get("job_description", "")
+        try:
+            room = room_name_from(data.get("room_name"))
+        except BadRoomName as error:
+            return jsonify({"status": "error", "error": str(error)}), 400
 
-        agent_procs["agent1"] = launch_agent(INTERVIEWER_SCRIPT)
+        # Starting a room again replaces its interviewer, and leaves the
+        # interviews in every other room running.
+        stop_agent(agent_procs.pop(room, None))
+        proc = launch_agent(INTERVIEWER_SCRIPT, room, job_title, job_description)
+        agent_procs[room] = proc
         message = "The interviewer launched successfully"
         if settings.mock_mode:
             message = "Mock mode is on, so the interviewer was not started"
@@ -279,8 +335,9 @@ def run_agents():
                 "status": "started",
                 "message": message,
                 "mock": settings.mock_mode,
+                "room_name": room,
                 "pids": {
-                    "agent1": agent_procs["agent1"].pid,
+                    "agent1": proc.pid,
                 },
                 "received": {
                     "job_title": job_title,
@@ -295,20 +352,13 @@ def run_agents():
 
 @app.route("/cancel_file1", methods=["GET"])
 def cancel_scripts():
-    global agent_procs
-    status_report = {}
+    """Stop the interviewer of the room in ?room=, or every interviewer without it."""
+    room = request.args.get("room")
+    if room is not None and not ROOM_NAME.fullmatch(room):
+        return jsonify({"status": "error", "error": "room is not a valid room name"}), 400
+    rooms = [room] if room is not None else list(agent_procs)
 
-    for key, proc in agent_procs.items():
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=5)
-                status_report[key] = "terminated"
-            except Exception as e:
-                status_report[key] = f"error terminating: {e}"
-        else:
-            status_report[key] = "not running"
-        agent_procs[key] = None
+    status_report = {name: stop_agent(agent_procs.pop(name, None)) for name in rooms}
 
     return jsonify(
         {

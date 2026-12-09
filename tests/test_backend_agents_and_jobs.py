@@ -32,34 +32,88 @@ class FakeProcess:
 def launched(monkeypatch, backend):
     started = []
 
-    def fake_popen(args):
+    def fake_popen(args, env=None):
         proc = FakeProcess(args)
+        proc.env = env
         started.append(proc)
         return proc
 
     monkeypatch.setattr(backend.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": None})
+    monkeypatch.setattr(backend, "agent_procs", {})
     return started
 
 
-def test_run_agents_starts_only_the_interviewer(backend, launched):
+def test_run_agents_starts_the_interviewer_in_the_named_room(backend, launched):
     response = backend.app.test_client().post(
-        "/run_agents", json={"job_title": "Data Analyst", "job_description": "SQL"}
+        "/run_agents",
+        json={"job_title": "Data Analyst", "job_description": "SQL", "room_name": "interview-ab12cd34ef"},
     )
 
     assert response.status_code == 200
     body = response.get_json()
     assert body["status"] == "started"
+    assert body["room_name"] == "interview-ab12cd34ef"
     assert body["received"] == {"job_title": "Data Analyst", "job_description": "SQL"}
     assert body["pids"] == {"agent1": launched[0].pid}
     assert len(launched) == 1
     assert launched[0].args[1] == backend.INTERVIEWER_SCRIPT
-    for proc in launched:
-        assert proc.args[2:] == ["connect", "--room", "test-room"]
+    assert launched[0].args[2:] == ["connect", "--room", "interview-ab12cd34ef"]
+    assert backend.agent_procs == {"interview-ab12cd34ef": launched[0]}
+
+
+def test_run_agents_hands_the_job_to_the_interviewer(backend, launched):
+    backend.app.test_client().post(
+        "/run_agents",
+        json={"job_title": "  Data Analyst ", "job_description": "x" * 5000, "room_name": "interview-one"},
+    )
+
+    env = launched[0].env
+    assert env["CAREERPILOT_JOB_TITLE"] == "Data Analyst"
+    assert len(env["CAREERPILOT_JOB_DESCRIPTION"]) == backend.JOB_DESCRIPTION_LIMIT
+    # The rest of the environment, such as the Groq key, still reaches the agent.
+    assert "PATH" in env
+
+
+def test_run_agents_names_a_room_when_none_is_given(backend, launched):
+    body = backend.app.test_client().post("/run_agents", json={}).get_json()
+
+    room = body["room_name"]
+    assert room.startswith("interview-")
+    assert backend.ROOM_NAME.fullmatch(room)
+    assert launched[0].args[2:] == ["connect", "--room", room]
+
+
+@pytest.mark.parametrize("room", ["../etc", "Room One", "a" * 80, "x", "-starts-with-dash", 42])
+def test_run_agents_refuses_an_unsafe_room_name(backend, launched, room):
+    response = backend.app.test_client().post("/run_agents", json={"room_name": room})
+
+    assert response.status_code == 400
+    assert "room_name" in response.get_json()["error"]
+    assert launched == []
+
+
+def test_two_interviews_run_side_by_side(backend, launched):
+    client = backend.app.test_client()
+    client.post("/run_agents", json={"room_name": "interview-one"})
+    client.post("/run_agents", json={"room_name": "interview-two"})
+
+    assert [proc.args[-1] for proc in launched] == ["interview-one", "interview-two"]
+    assert not any(proc.terminated for proc in launched)
+    assert set(backend.agent_procs) == {"interview-one", "interview-two"}
+
+
+def test_restarting_a_room_stops_its_old_interviewer(backend, launched):
+    client = backend.app.test_client()
+    client.post("/run_agents", json={"room_name": "interview-one"})
+    client.post("/run_agents", json={"room_name": "interview-one"})
+
+    assert launched[0].terminated
+    assert not launched[1].terminated
+    assert backend.agent_procs == {"interview-one": launched[1]}
 
 
 def test_run_agents_reports_a_launch_failure(monkeypatch, backend):
-    def failing_popen(args):
+    def failing_popen(args, env=None):
         raise FileNotFoundError("python not found")
 
     monkeypatch.setattr(backend.subprocess, "Popen", failing_popen)
@@ -69,34 +123,60 @@ def test_run_agents_reports_a_launch_failure(monkeypatch, backend):
     assert response.get_json() == {"status": "error", "error": "python not found"}
 
 
-def test_cancel_stops_running_agents_and_clears_them(backend, launched):
+def test_cancel_stops_only_the_room_that_was_left(backend, launched):
     client = backend.app.test_client()
-    client.post("/run_agents", json={})
-    response = client.get("/cancel_file1")
+    client.post("/run_agents", json={"room_name": "interview-one"})
+    client.post("/run_agents", json={"room_name": "interview-two"})
+    response = client.get("/cancel_file1?room=interview-one")
 
     assert response.status_code == 200
-    assert response.get_json()["details"] == {"agent1": "terminated"}
+    assert response.get_json()["details"] == {"interview-one": "terminated"}
+    assert launched[0].terminated
+    assert not launched[1].terminated
+    assert backend.agent_procs == {"interview-two": launched[1]}
+
+
+def test_cancel_without_a_room_stops_every_agent(backend, launched):
+    client = backend.app.test_client()
+    client.post("/run_agents", json={"room_name": "interview-one"})
+    client.post("/run_agents", json={"room_name": "interview-two"})
+    response = client.get("/cancel_file1")
+
+    assert response.get_json()["details"] == {
+        "interview-one": "terminated",
+        "interview-two": "terminated",
+    }
     assert all(proc.terminated for proc in launched)
-    assert backend.agent_procs == {"agent1": None}
+    assert backend.agent_procs == {}
+
+
+def test_cancel_refuses_an_unsafe_room_name(backend, launched):
+    response = backend.app.test_client().get("/cancel_file1?room=../x")
+    assert response.status_code == 400
+
+
+def test_cancel_reports_a_room_without_an_agent(backend, launched):
+    response = backend.app.test_client().get("/cancel_file1?room=interview-gone")
+    assert response.get_json()["details"] == {"interview-gone": "not running"}
 
 
 def test_cancel_reports_agents_that_were_not_running(monkeypatch, backend):
     finished = FakeProcess(["done"], running=False)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": finished})
+    monkeypatch.setattr(backend, "agent_procs", {"interview-one": finished})
     response = backend.app.test_client().get("/cancel_file1")
 
-    assert response.get_json()["details"] == {"agent1": "not running"}
+    assert response.get_json()["details"] == {"interview-one": "not running"}
     assert not finished.terminated
 
 
 def test_cancel_reports_an_agent_that_will_not_stop(monkeypatch, backend):
     stuck = FakeProcess(["stuck"], fail_terminate=True)
-    monkeypatch.setattr(backend, "agent_procs", {"agent1": stuck})
+    monkeypatch.setattr(backend, "agent_procs", {"interview-one": stuck})
     response = backend.app.test_client().get("/cancel_file1")
 
     details = response.get_json()["details"]
-    assert details["agent1"] == "error terminating: permission denied"
-    assert backend.agent_procs["agent1"] is None
+    assert details["interview-one"] == "error terminating: permission denied"
+    assert backend.agent_procs == {}
 
 
 class FakeCursor:

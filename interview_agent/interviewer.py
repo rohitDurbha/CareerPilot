@@ -44,6 +44,7 @@ from groq_budget import (
     RateWindow,
     split_for_tts,
 )
+from job_context import interview_instructions
 from transcript_log import TranscriptLog
 
 
@@ -103,14 +104,7 @@ class AIInterviewerAgent(Agent):
     def __init__(self, chat_ctx: ChatContext, tts_window: RateWindow):
         super().__init__(
             chat_ctx=chat_ctx,
-            instructions=(
-                "You are a professional AI interviewer conducting a job interview. "
-                "Start with a greeting, then ask 'Their name, Tell me about yourself'. "
-                "Ask one question about the resume and one behavioural question but make sure to ask one question at a time, following up when needed. "
-                "End politely by asking for the candidate’s questions or any related concerns they might have. "
-                "Your replies are spoken aloud, so keep each one to one or two short sentences "
-                "with no lists, markdown or emoji."
-            ),
+            instructions=interview_instructions(os.environ),
             **build_models(),
             vad=silero.VAD.load(),
         )

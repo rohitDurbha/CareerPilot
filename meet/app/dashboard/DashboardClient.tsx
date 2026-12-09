@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import styles from '@/styles/CareerPilot.module.css';
 import { JobCard } from '@/lib/JobCards';
+import { interviewRoomFor } from '@/lib/interviewRoom';
 import { byScore, jobDescription, jobTitle, type Job } from '@/lib/jobs';
 import {
   DEFAULT_PREFS,
@@ -15,8 +16,6 @@ import {
 } from '@/lib/jobsClient';
 
 type Jobs = { state: 'loading' } | { state: 'ready'; jobs: Job[] } | { state: 'failed' };
-
-export const INTERVIEW_ROOM = '/rooms/test-room';
 
 export function DashboardClient() {
   const router = useRouter();
@@ -44,13 +43,15 @@ export function DashboardClient() {
 
   const onTrain = async (job: Job) => {
     setTraining(job);
+    // A room of its own, so this interview never meets another visitor's.
+    const room = interviewRoomFor();
     try {
-      await startInterviewAgents(jobTitle(job), jobDescription(job));
+      await startInterviewAgents(jobTitle(job), jobDescription(job), room);
     } catch (error) {
       // The room still opens, and it explains anything missing when you join.
       console.error('Could not start the interviewer', error);
     }
-    router.push(INTERVIEW_ROOM);
+    router.push(`/rooms/${room}`);
   };
 
   return (
