@@ -1,6 +1,10 @@
 """LiveKit interviewer agent for CareerPilot mock interviews.
 
-Run with `python interviewer.py connect --room <room>`.
+Run with `python interviewer.py connect --room <room>` for one local room, or
+`python interviewer.py start` as a worker that LiveKit sends to each hosted
+interview. The worker registers as AGENT_NAME, so it only joins rooms the
+backend dispatches it to (Project/livekit_dispatch.py), and reads the job from
+the dispatch metadata.
 
 Everything runs on the Groq free tier with one GROQ_API_KEY. Whisper turns the
 candidate's speech into text, GPT-OSS 20B writes the interviewer's replies and
@@ -44,7 +48,7 @@ from groq_budget import (
     RateWindow,
     split_for_tts,
 )
-from job_context import interview_instructions
+from job_context import interview_instructions, job_settings
 from transcript_log import TranscriptLog
 
 
@@ -52,6 +56,10 @@ from transcript_log import TranscriptLog
 # ENVIRONMENT SETUP
 # ======================
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
+
+# Must match AGENT_NAME in Project/livekit_dispatch.py, which the backend
+# names when it sends the interviewer to a room.
+AGENT_NAME = "careerpilot-interviewer"
 
 logger = logging.getLogger("ai-interviewer")
 logger.setLevel(logging.INFO)
@@ -101,10 +109,10 @@ class InterviewData:
 # AI INTERVIEWER AGENT CLASS
 # ======================
 class AIInterviewerAgent(Agent):
-    def __init__(self, chat_ctx: ChatContext, tts_window: RateWindow):
+    def __init__(self, chat_ctx: ChatContext, tts_window: RateWindow, instructions: str):
         super().__init__(
             chat_ctx=chat_ctx,
-            instructions=interview_instructions(os.environ),
+            instructions=instructions,
             **build_models(),
             vad=silero.VAD.load(),
         )
@@ -173,8 +181,10 @@ async def entrypoint(ctx: JobContext):
     budget = InterviewBudget.from_env(os.environ)
     logger.info("Interview budget: %s", budget.caps)
 
-    meta = ctx.job.metadata or {}
-    interview_id = meta.get("interview_id") or str(uuid.uuid4())
+    # LiveKit passes job metadata as a string. A dispatched interview carries
+    # the job as JSON, and a local `connect --room` start has none.
+    job = job_settings(os.environ, ctx.job.metadata)
+    interview_id = str(uuid.uuid4())
 
     context = ChatContext()
     context.add_message(
@@ -223,6 +233,7 @@ async def entrypoint(ctx: JobContext):
         agent=AIInterviewerAgent(
             chat_ctx=context,
             tts_window=RateWindow(budget.caps.tts_requests_per_minute),
+            instructions=interview_instructions(job),
         ),
         room=ctx.room,
         room_output_options=RoomOutputOptions(sync_transcription=False),
@@ -230,4 +241,4 @@ async def entrypoint(ctx: JobContext):
 
 
 if __name__ == "__main__":
-    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint))
+    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, agent_name=AGENT_NAME))

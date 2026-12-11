@@ -50,3 +50,12 @@ def test_next_app_scripts_used_by_ci_exist():
     scripts = json.loads((ROOT / "meet" / "package.json").read_text(encoding="utf-8"))["scripts"]
     assert scripts["test"].startswith("vitest")
     assert scripts["build"] == "next build"
+
+
+def test_ci_builds_the_interviewer_worker_image():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "docker build -t careerpilot-interviewer interview_agent" in workflow
+    dockerfile = (ROOT / "interview_agent" / "Dockerfile").read_text(encoding="utf-8")
+    assert 'CMD ["python", "interviewer.py", "start"]' in dockerfile
+    assert "download-files" in dockerfile
+    assert ".env" in (ROOT / "interview_agent" / ".dockerignore").read_text(encoding="utf-8").split()

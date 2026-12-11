@@ -1,7 +1,10 @@
 """Tell the interviewer which job the candidate is practising for.
 
-The backend starts the interviewer from the dashboard's Train button and passes
-the job as CAREERPILOT_JOB_TITLE and CAREERPILOT_JOB_DESCRIPTION. GPT-OSS 20B
+The backend starts the interviewer from the dashboard's Train button. A local
+interviewer process gets the job as CAREERPILOT_JOB_TITLE and
+CAREERPILOT_JOB_DESCRIPTION, and an interviewer sent by LiveKit agent dispatch
+gets it as JSON job metadata with job_title and job_description, which
+job_settings() folds into the same two names. GPT-OSS 20B
 reads the instructions on every reply, so the description is cut to 1,200
 characters (about 300 tokens) to keep each interview inside its share of the
 Groq free tier in groq_budget.py.
@@ -11,6 +14,7 @@ This module has no LiveKit imports, so it can be tested on its own.
 
 from __future__ import annotations
 
+import json
 import re
 
 BASE_INSTRUCTIONS = (
@@ -45,3 +49,26 @@ def interview_instructions(env) -> str:
     if description:
         parts.append(f"Job description: {description}")
     return " ".join(parts)
+
+
+def job_settings(env, metadata) -> dict:
+    """The job for this interview, preferring dispatch metadata over the environment.
+
+    LiveKit hands the metadata over as a string. Anything that is not a JSON
+    object, such as an empty string from a plain `connect --room` start, leaves
+    the environment as it is.
+    """
+    settings = {
+        "CAREERPILOT_JOB_TITLE": env.get("CAREERPILOT_JOB_TITLE", ""),
+        "CAREERPILOT_JOB_DESCRIPTION": env.get("CAREERPILOT_JOB_DESCRIPTION", ""),
+    }
+    try:
+        data = json.loads(metadata) if isinstance(metadata, str) and metadata.strip() else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        return settings
+    for key, name in (("job_title", "CAREERPILOT_JOB_TITLE"), ("job_description", "CAREERPILOT_JOB_DESCRIPTION")):
+        if isinstance(data.get(key), str) and data[key].strip():
+            settings[name] = data[key]
+    return settings

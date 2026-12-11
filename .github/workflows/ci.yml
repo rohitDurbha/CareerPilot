@@ -42,6 +42,24 @@ jobs:
       - name: Run backend tests
         run: python -m pytest -q
 
+  interviewer:
+    name: Interviewer worker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the worker image LiveKit Cloud would run
+        run: docker build -t careerpilot-interviewer interview_agent
+      - name: Check the worker registers for dispatch
+        run: |
+          docker run --rm careerpilot-interviewer python -c "
+          import interviewer
+          from livekit.agents import WorkerOptions
+          options = WorkerOptions(entrypoint_fnc=interviewer.entrypoint, agent_name=interviewer.AGENT_NAME)
+          assert options.agent_name == 'careerpilot-interviewer', options.agent_name
+          print('worker registers as', options.agent_name)
+          "
+
   meet:
     name: Next.js app
     runs-on: ubuntu-latest

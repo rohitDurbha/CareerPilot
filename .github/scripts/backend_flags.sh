@@ -21,6 +21,14 @@ for name in MONGO_DB MONGO_COLLECTION; do
     backend_flags+=(--env "$name=${!name}")
   fi
 done
+# With all three LiveKit values the backend sends the interviewer worker to
+# each room through LiveKit agent dispatch. Without them a hosted live backend
+# answers /run_agents with the names of the missing variables.
+if [ -n "${LIVEKIT_URL:-}" ] && [ -n "${LIVEKIT_API_KEY:-}" ] && [ -n "${LIVEKIT_API_SECRET:-}" ]; then
+  for name in LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
+    backend_flags+=(--env "$name=${!name}")
+  done
+fi
 if [ "$backend_mode" = mock ]; then
   backend_flags+=(--env CAREERPILOT_MOCK=1)
 else

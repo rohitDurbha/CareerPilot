@@ -34,7 +34,13 @@ class FakeReader:
         self.pages = [FakePage(text)]
 
 
-def _fresh_backend(monkeypatch):
+LIVEKIT_AND_HOST = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "VERCEL")
+
+
+def _fresh_backend(monkeypatch, keep_livekit=False):
+    if not keep_livekit:
+        for name in LIVEKIT_AND_HOST:
+            monkeypatch.delenv(name, raising=False)
     sys.modules.pop("backend", None)
     module = importlib.import_module("backend")
     module.app.config["TESTING"] = True

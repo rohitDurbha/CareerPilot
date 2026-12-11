@@ -46,4 +46,5 @@ def test_long_or_messy_text_is_cut_and_flattened():
 
 def test_the_interviewer_uses_these_instructions():
     source = (AGENT_DIR / "interviewer.py").read_text(encoding="utf-8")
-    assert "interview_instructions(os.environ)" in source
+    assert "job_settings(os.environ, ctx.job.metadata)" in source
+    assert "interview_instructions(job)" in source

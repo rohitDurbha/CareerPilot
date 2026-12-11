@@ -19,6 +19,8 @@ Everything here is built to run on free plans. The hosting is two free Vercel pr
 
 A search starts on `/jobs`, which posts the role, location and resume to `/trigger`. In live mode the backend asks every board in `CAREERPILOT_JOB_BOARDS` at once, saves up to 50 matches to MongoDB keyed by `jobId` so a repeat search updates instead of duplicating, and scores the first six against the resume. The dashboard reads them back from `/latest_jobs`. Pressing Train on a job makes a fresh room name, calls `/run_agents`, which starts the interviewer in that room with the job title and description, and then opens the room inside the same app. Leaving the room stops only that room's interviewer.
 
+A serverless function cannot keep an interviewer process running, so the hosted backend never starts one itself. When the three LiveKit values are set, `/run_agents` makes the room and asks LiveKit to dispatch the interviewer worker (`interview_agent/Dockerfile`, registered as `careerpilot-interviewer`) to it with the job as metadata, and leaving the room closes it so the worker is released. The backend allows `CAREERPILOT_INTERVIEWS_PER_DAY` dispatches a day, counted in an `interview_starts` collection, and answers 429 after that. On Vercel without LiveKit it answers 503 naming the missing variables, and `GET /health` says how interviews start under `interviewer`. Running the backend on your own machine without LiveKit dispatch still starts `interviewer.py connect --room` as a local process.
+
 The backend routes are small enough to list here.
 
 | Route | Purpose |
@@ -68,8 +70,8 @@ Every setting is read from the environment, and the three `.env.example` files d
 | `GROQ_API_KEY` | backend, interviewer | Groq key for resume scoring and the interview |
 | `CAREERPILOT_JOB_BOARDS` | backend | Boards to search, written as `kind:slug=Name` pairs separated by commas |
 | `CAREERPILOT_ALLOWED_ORIGINS` | backend | Frontend addresses allowed to call the backend from a browser |
-| `CAREERPILOT_INTERVIEWS_PER_DAY` | interviewer | How many interviews share the daily Groq allowance, 2 by default |
-| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | web app, interviewer | LiveKit server settings, read only on the server |
+| `CAREERPILOT_INTERVIEWS_PER_DAY` | backend, interviewer | How many interviews share the daily Groq allowance, 2 by default. The backend refuses dispatches past it |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | web app, backend, interviewer | LiveKit server settings, read only on the server. The backend uses them to dispatch the interviewer |
 | `NEXT_PUBLIC_CAREERPILOT_API_URL` | web app | Address of the backend, safe to expose to the browser |
 
 The backend only leaves mock mode on the host when `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` and `GROQ_API_KEY` are all set, so a half finished setup keeps showing sample jobs instead of a broken page. `GET /health` lists whichever of them are still missing. The LiveKit key and secret must never get a `NEXT_PUBLIC_` prefix, because Next.js copies those variables into the code that ships to the browser.
@@ -84,8 +86,11 @@ Every key is on a free tier, so each call is sized to fit inside the published l
 | Groq | `whisper-large-v3-turbo` | The interviewer's ears | 2,000 requests a day, as Groq reported to the key check |
 | Groq | `canopylabs/orpheus-v1-english` | The interviewer's voice | 100 requests and 3,600 tokens a day, 200 characters a request |
 | Gemini | `gemini-3.5-flash-lite` | The daily key check | Shown only in the Google AI Studio dashboard for each key |
+| LiveKit Cloud | Build plan agent hosting | Running the interviewer worker | One agent deployment, 5 concurrent agent sessions and 1,000 agent session minutes a month, no cold start prevention |
 
 The Groq figures are the Developer plan base limits on Groq's rate limits page, checked December 3, 2026, which the free tier never goes above. Resume scoring may use 30% of the GPT-OSS daily allowance and the interviews 50%, which leaves room for mistakes. A search cuts the resume to 3,500 characters and each description to 800, scores three jobs per request with output capped at 700 tokens, and stops after six jobs, so it costs about 6,100 tokens at most. The day's total lives in a `groq_usage` collection so every serverless call sees the same count. When the share runs out or Groq answers 429, scoring stops without retrying and the jobs stay unscored. Each request logs its tokens to the function log, and the interviewer logs what each model used when a session ends.
+
+Two interviews a day of at most about fifteen minutes each come to roughly 900 agent minutes a month, inside LiveKit's 1,000. LiveKit closes an interview room two minutes after the last person leaves, so an abandoned tab does not keep the worker busy.
 
 Resume scores combine three parts with fixed weights, so the breakdown always adds up to the number on the dashboard. Skills count for 50%, experience for 35% and education for 15%, and each job also gets up to six matched and missing skills with a one sentence summary.
 
@@ -112,7 +117,7 @@ npx tsc --noEmit && npm test && npm run build
 
 `.github/workflows/deploy.yml` publishes on every push to `main`. It runs the tests, deploys the backend and two small redirect pages to the `careerpilot-demo` Vercel project, deploys `meet` to `careerpilot-meet`, then republishes the first project so it points at the room. It finishes with `.github/scripts/live_check.py`, which asks every hosted page and API for a real answer, and `.github/scripts/browser_check.py`, which opens the search page and dashboard in headless Chromium at desktop and phone width. A deploy only counts as working when both pass.
 
-The repository secrets it reads are `VERCEL_TOKEN`, `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK`, `GROQ_API_KEY`, and optionally the three LiveKit values. Without LiveKit the room still loads, and joining explains what is missing.
+The repository secrets it reads are `VERCEL_TOKEN`, `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK`, `GROQ_API_KEY`, and optionally the three LiveKit values, which go to both the room and the backend. Without LiveKit the room still loads, and joining explains what is missing. CI also builds the interviewer worker image and checks it registers as `careerpilot-interviewer`.
 
 `.github/workflows/pages.yml` builds a static copy of the same pages for GitHub Pages, answering the backend calls from a recording of the mock backend. It needs no secret and publishes to the `gh-pages` branch. GitHub Pages has to be switched on once in the repository settings before https://rohitdurbha.github.io/CareerPilot/ serves it, and until then the run ends with a warning instead of failing.
 

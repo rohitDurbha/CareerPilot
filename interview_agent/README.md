@@ -20,3 +20,15 @@ python interviewer.py connect --room test-room
 ```
 
 The backend runs the same command for you through the `/run_agents` route. Each Train click on the dashboard opens its own room, named like `interview-k3v9x2m7qa`, so two candidates never share a room or an interviewer, and leaving a room stops only that room's interviewer. The backend hands the job to the interviewer as `CAREERPILOT_JOB_TITLE` and `CAREERPILOT_JOB_DESCRIPTION`, and `job_context.py` adds them to the instructions so the questions fit the job. The description is cut to 1,200 characters (about 300 tokens), because GPT-OSS 20B reads the instructions on every reply and each interview has a fixed share of the Groq free tier.
+
+## Hosted interviews
+
+The hosted backend is a Vercel function, which cannot keep this process running, so on the hosted site the interviewer runs as a LiveKit agent worker. `python interviewer.py start` registers it as `careerpilot-interviewer` with explicit dispatch, so it only joins rooms the backend sends it to. The backend (`Project/livekit_dispatch.py`) makes each room with a two minute empty timeout and room for two people, then dispatches the worker with the job title and description as JSON metadata, which `job_context.job_settings` reads. Leaving the room deletes it, which releases the worker.
+
+The `Dockerfile` here is what LiveKit Cloud agent hosting runs. The free Build plan includes one agent deployment with 5 concurrent sessions and 1,000 agent session minutes a month. From this folder, with the LiveKit CLI signed in to the project, run
+
+```bash
+lk agent create --secrets GROQ_API_KEY=your-groq-key
+```
+
+LiveKit Cloud supplies the LiveKit settings to its own deployments. CI builds this image on every push and checks the worker registers under the right name.

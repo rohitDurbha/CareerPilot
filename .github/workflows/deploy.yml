@@ -42,6 +42,11 @@ jobs:
       MONGO_URI: ${{ secrets.MONGO_URI }}
       ACTIVEPIECES_JOB_SEARCH_WEBHOOK: ${{ secrets.ACTIVEPIECES_JOB_SEARCH_WEBHOOK }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      # The room signs visitor tokens with these, and the backend uses the
+      # same three to send the interviewer worker to each room.
+      LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+      LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+      LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
@@ -89,10 +94,6 @@ jobs:
           echo "Pages at $site with the backend in $backend_mode mode" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish the interview room
         id: meet
-        env:
-          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
-          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
-          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
         run: |
           flags=(--build-env "NEXT_PUBLIC_CAREERPILOT_API_URL=${{ steps.site.outputs.url }}/api")
           # The room still loads without LiveKit keys and explains what is

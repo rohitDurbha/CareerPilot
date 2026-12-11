@@ -12,9 +12,10 @@ from pathlib import Path
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from PyPDF2 import PdfReader
-from pymongo import MongoClient, UpdateOne
+from pymongo import MongoClient, ReturnDocument, UpdateOne
 
 import job_boards
+import livekit_dispatch
 import mock_workflows
 import resume_scoring
 import skill_match
@@ -125,6 +126,42 @@ def launch_agent(script, room, job_title="", job_description=""):
     if settings.mock_mode:
         return mock_workflows.MockAgentProcess(args, env)
     return subprocess.Popen(args, env=env)
+
+
+def interviewer_start():
+    """How /run_agents starts an interviewer: mock, livekit_dispatch,
+    local_process, or unavailable on a serverless host without LiveKit."""
+    return service_status(settings)["interviewer"]["start"]
+
+
+def interview_starts_collection():
+    """Hosted interviews started each UTC day, next to the jobs in MongoDB."""
+    return jobs_collection().database["interview_starts"]
+
+
+def claim_interview(day):
+    """Count one more interview today, or say no once the day's share is used.
+
+    Every serverless call shares this count, so a public link cannot run more
+    interviews than the worker's Groq and LiveKit free tier shares allow.
+    """
+    doc = interview_starts_collection().find_one_and_update(
+        {"_id": day}, {"$inc": {"count": 1}}, upsert=True, return_document=ReturnDocument.AFTER
+    )
+    if int(doc.get("count", 0)) > settings.interviews_per_day:
+        release_interview(day)
+        return False
+    return True
+
+
+def release_interview(day):
+    interview_starts_collection().update_one({"_id": day}, {"$inc": {"count": -1}})
+
+
+def livekit_config():
+    return livekit_dispatch.LiveKitConfig(
+        settings.livekit_url, settings.livekit_api_key, settings.livekit_api_secret
+    )
 
 
 def stop_agent(proc):
@@ -322,6 +359,43 @@ def run_agents():
         except BadRoomName as error:
             return jsonify({"status": "error", "error": str(error)}), 400
 
+        start = interviewer_start()
+        if start == "unavailable":
+            raise MissingSettingError(
+                "The interviewer needs LiveKit on this host. Set "
+                + ", ".join(settings.livekit_missing())
+                + " and run the interviewer worker."
+            )
+        if start == "livekit_dispatch":
+            day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            if not claim_interview(day):
+                return jsonify(
+                    {
+                        "status": "error",
+                        "error": "Today's mock interviews are used up. Please try again tomorrow.",
+                    }
+                ), 429
+            try:
+                dispatch_id = livekit_dispatch.start_interview(
+                    livekit_config(),
+                    room,
+                    str(job_title or "").strip()[:JOB_TITLE_LIMIT],
+                    str(job_description or "").strip()[:JOB_DESCRIPTION_LIMIT],
+                )
+            except livekit_dispatch.LiveKitError:
+                release_interview(day)
+                raise
+            return jsonify(
+                {
+                    "status": "started",
+                    "message": "The interviewer was sent to the room",
+                    "mock": False,
+                    "room_name": room,
+                    "dispatch_id": dispatch_id,
+                    "received": {"job_title": job_title, "job_description": job_description},
+                }
+            ), 200
+
         # Starting a room again replaces its interviewer, and leaves the
         # interviews in every other room running.
         stop_agent(agent_procs.pop(room, None))
@@ -346,6 +420,11 @@ def run_agents():
             }
         ), 200
 
+    except MissingSettingError:
+        raise
+    except livekit_dispatch.LiveKitError as e:
+        print(f"LiveKit refused the interview in {room}: {e}")
+        return jsonify({"status": "error", "error": "The interview room could not be started", "details": str(e)}), 502
     except Exception as e:
         return jsonify({"status": "error", "error": str(e)}), 500
 
@@ -359,6 +438,11 @@ def cancel_scripts():
     rooms = [room] if room is not None else list(agent_procs)
 
     status_report = {name: stop_agent(agent_procs.pop(name, None)) for name in rooms}
+    if room is not None and interviewer_start() == "livekit_dispatch":
+        try:
+            status_report[room] = livekit_dispatch.end_interview(livekit_config(), room)
+        except livekit_dispatch.LiveKitError as error:
+            status_report[room] = f"error closing room: {error}"
 
     return jsonify(
         {

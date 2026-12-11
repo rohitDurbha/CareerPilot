@@ -314,3 +314,28 @@ def test_the_sample_resume_is_a_pdf_the_backend_can_match(monkeypatch, mock_back
     job = response.get_json()["jobs"][0]
     assert job["skillMatch"] == 33
     assert job["missingSkills"] == ["Go", "Kubernetes"]
+
+
+LIVEKIT_SECRETS = {
+    "LIVEKIT_URL": "wss://careerpilot.livekit.cloud",
+    "LIVEKIT_API_KEY": "APIkey123",
+    "LIVEKIT_API_SECRET": "secret with spaces",
+}
+
+
+def test_backend_gets_the_livekit_values_only_when_all_three_are_saved():
+    mode, flags = _backend_flags(LIVEKIT_SECRETS)
+    assert mode == "mock"
+    for name, value in LIVEKIT_SECRETS.items():
+        assert f"{name}={value}" in flags
+
+    partial = dict(LIVEKIT_SECRETS)
+    del partial["LIVEKIT_API_SECRET"]
+    _, flags = _backend_flags(partial)
+    assert not any(flag.startswith("LIVEKIT_") for flag in flags)
+
+
+def test_deploy_hands_the_livekit_secrets_to_the_whole_job():
+    workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+    for name in LIVEKIT_SECRETS:
+        assert workflow.count(f"{name}: ${{{{ secrets.{name} }}}}") == 1

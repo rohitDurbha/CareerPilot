@@ -32,6 +32,12 @@ class MissingSettingError(RuntimeError):
     """Raised when a feature needs a setting that has not been provided."""
 
 
+LIVEKIT_SETTINGS = (
+    ("livekit_url", "LIVEKIT_URL"),
+    ("livekit_api_key", "LIVEKIT_API_KEY"),
+    ("livekit_api_secret", "LIVEKIT_API_SECRET"),
+)
+
 TRUE_WORDS = {"1", "true", "yes", "on"}
 
 
@@ -57,6 +63,29 @@ class Settings:
     port: int = DEFAULT_PORT
     # Public Greenhouse, Lever and Ashby boards that /job_boards searches.
     job_boards: str = DEFAULT_JOB_BOARDS
+    # LiveKit project that hosts the interview rooms. With all three set, the
+    # backend sends the interviewer to each room through LiveKit agent
+    # dispatch instead of starting a local process (Project/livekit_dispatch.py).
+    livekit_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+    # True on Vercel, which sets VERCEL=1. A serverless function cannot keep
+    # an interviewer process alive, so there the interviewer needs LiveKit.
+    serverless: bool = False
+    # Hosted interviews a day. The interviewer worker splits its Groq free tier
+    # share by the same CAREERPILOT_INTERVIEWS_PER_DAY, so the backend refuses
+    # a dispatch once the day's interviews are used. Two interviews of at most
+    # about fifteen minutes also stay inside the LiveKit Cloud free plan's
+    # 1,000 agent session minutes a month.
+    interviews_per_day: int = 2
+
+    def livekit_missing(self):
+        """The LiveKit variables that are still empty."""
+        return [
+            env
+            for field, env in LIVEKIT_SETTINGS
+            if not getattr(self, field)
+        ]
 
     def require(self, field, env_name):
         """Return a setting or raise a clear error naming the variable to set."""
@@ -89,6 +118,19 @@ def _read_port(name):
     return port
 
 
+def _read_count(name, default):
+    value = _read(name)
+    if not value:
+        return default
+    try:
+        count = int(value)
+    except ValueError:
+        raise MissingSettingError(f"{name} must be a whole number, not {value!r}.")
+    if count < 1:
+        raise MissingSettingError(f"{name} must be at least 1, not {count}.")
+    return count
+
+
 def load_settings(env_file=None):
     """Load settings, letting real environment variables win over the .env file."""
     env_file = ENV_FILE if env_file is None else env_file
@@ -104,6 +146,11 @@ def load_settings(env_file=None):
         allowed_origins=_read_origins("CAREERPILOT_ALLOWED_ORIGINS"),
         port=_read_port("PORT"),
         job_boards=_read("CAREERPILOT_JOB_BOARDS", DEFAULT_JOB_BOARDS),
+        livekit_url=_read("LIVEKIT_URL"),
+        livekit_api_key=_read("LIVEKIT_API_KEY"),
+        livekit_api_secret=_read("LIVEKIT_API_SECRET"),
+        serverless=bool(_read("VERCEL")),
+        interviews_per_day=_read_count("CAREERPILOT_INTERVIEWS_PER_DAY", 2),
     )
 
 
@@ -129,6 +176,15 @@ def service_status(settings):
     }
     needed = not settings.mock_mode
     missing = [env for name, env in SERVICES if needed and not configured[name]]
+    livekit_missing = settings.livekit_missing()
+    if settings.mock_mode:
+        interviewer = "mock"
+    elif not livekit_missing:
+        interviewer = "livekit_dispatch"
+    elif settings.serverless:
+        interviewer = "unavailable"
+    else:
+        interviewer = "local_process"
     return {
         "mode": "mock" if settings.mock_mode else "live",
         "ready": not missing,
@@ -136,4 +192,7 @@ def service_status(settings):
         "services": {
             name: {"configured": configured[name], "needed": needed} for name, _ in SERVICES
         },
+        # How /run_agents starts an interviewer. It is reported apart from the
+        # services above, because the job search works without interviews.
+        "interviewer": {"start": interviewer, "missing": livekit_missing},
     }
