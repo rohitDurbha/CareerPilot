@@ -115,7 +115,11 @@ def match_summary(body):
     scored = [job for job in data["jobs"] if job.get("skillMatch") is not None]
     best = scored[0] if scored else None
     top = f", best {best['skillMatch']}% for {best.get('jobTitle')!r}" if best else ""
-    return f"resume skills {', '.join(data['resumeSkills'])}; {len(scored)} of {len(data['jobs'])} openings scored{top}"
+    pool = f" from {data['ranked']} ranked" if "ranked" in data else ""
+    return (
+        f"resume skills {', '.join(data['resumeSkills'])}; "
+        f"{len(scored)} of {len(data['jobs'])} openings scored{pool}{top}"
+    )
 
 
 # A made up resume, sent to /api/match_openings to prove the match works end to end.

@@ -156,16 +156,17 @@ def find_skills(text):
     return [name for _, name in sorted(found)]
 
 
-def match(resume_text, job_description, ignore=""):
+def match(resume_text, job_description, ignore="", resume_skills=None):
     """Compare a resume with one job description.
 
     ``skillMatch`` is the share of the job's named skills that the resume also
     names, from 0 to 100, or None when the description names none of the
     skills on the list. Up to six matched and six missing skills are returned,
-    in the order the job lists them.
+    in the order the job lists them. ``resume_skills`` may carry the skills
+    already found in the resume, so ranking many jobs reads the resume once.
     """
     wanted = [skill for skill in find_skills(job_description) if skill.lower() != ignore]
-    have = set(find_skills(resume_text))
+    have = set(find_skills(resume_text) if resume_skills is None else resume_skills)
     matched = [skill for skill in wanted if skill in have]
     missing = [skill for skill in wanted if skill not in have]
     score = round(100 * len(matched) / len(wanted)) if wanted else None
@@ -189,7 +190,7 @@ def rank_openings(resume_text, jobs):
     ranked = []
     for index, job in enumerate(jobs):
         company = (job.get("companyName") or "").strip().lower()
-        result = match(resume_text, job.get("jobDescription") or "", ignore=company)
+        result = match(resume_text, job.get("jobDescription") or "", ignore=company, resume_skills=resume_skills)
         ranked.append((result["skillMatch"] is None, -(result["skillMatch"] or 0), index, {**job, **result}))
     ranked.sort(key=lambda item: item[:3])
     return {"resumeSkills": resume_skills, "jobs": [item[3] for item in ranked]}

@@ -63,7 +63,7 @@ class Answers(dict):
 
 
 MATCH_ANSWER = (
-    '{"count": 2, "total": 9, "resumeSkills": ["Python", "SQL"], "jobs": ['
+    '{"count": 2, "total": 9, "ranked": 9, "resumeSkills": ["Python", "SQL"], "jobs": ['
     '{"jobTitle": "Backend Engineer", "skillMatch": 67}, {"jobTitle": "Recruiter", "skillMatch": null}]}'
 )
 
@@ -267,7 +267,7 @@ def test_live_check_posts_a_sample_resume_and_reports_the_match(capsys):
     answers = _site_answers()
     assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == []
     out = capsys.readouterr().out
-    assert "resume skills Python, SQL; 1 of 2 openings scored, best 67% for 'Backend Engineer'" in out
+    assert "resume skills Python, SQL; 1 of 2 openings scored from 9 ranked, best 67% for 'Backend Engineer'" in out
 
 
 def test_live_check_fails_when_the_resume_match_is_missing_or_unscored():

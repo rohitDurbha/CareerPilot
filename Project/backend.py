@@ -556,12 +556,16 @@ def match_openings():
     if not boards:
         return jsonify({"error": "CAREERPILOT_JOB_BOARDS names no job boards"}), 503
 
-    found = job_boards.search(boards, keyword, location, int(raw_limit))
+    # Rank a wide pool and only then keep the best few. A common role finds
+    # hundreds of openings, and ranking just the newest few hid better matches.
+    found = job_boards.search(boards, keyword, location, job_boards.MAX_LIMIT)
     ranked = skill_match.rank_openings(resume_text, found["jobs"])
+    best = ranked["jobs"][: int(raw_limit)]
     body = {
-        "count": len(ranked["jobs"]),
+        "count": len(best),
         "total": found["total"],
-        "jobs": ranked["jobs"],
+        "ranked": len(ranked["jobs"]),
+        "jobs": best,
         "resumeSkills": ranked["resumeSkills"],
         "boards": found["boards"],
         "received": {"keyword": keyword, "location": location},

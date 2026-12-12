@@ -307,3 +307,33 @@ def test_match_reports_when_every_board_fails(monkeypatch, backend):
     failing = fake_fetch({job_boards.parse_boards("ashby:exampleashby")[0].url: OSError("down")})
     use_boards(monkeypatch, backend, "ashby:exampleashby", failing)
     assert post_match(backend).status_code == 502
+
+
+def test_match_ranks_the_whole_pool_before_cutting_to_the_limit(monkeypatch, backend):
+    """A strong match that is not among the newest openings still comes back.
+
+    The boards return hundreds of openings for a common role, so ranking only
+    the newest few used to hide every better match behind them.
+    """
+    newest = [
+        {"jobId": f"new-{n}", "jobTitle": "Sales Lead", "companyName": "Acme",
+         "jobDescription": "Lead our sales team.", "publishedAt": f"2026-12-{20 - n:02d}"}
+        for n in range(15)
+    ]
+    older = {"jobId": "old", "jobTitle": "Data Analyst", "companyName": "Acme",
+             "jobDescription": "Python and SQL every day.", "publishedAt": "2026-11-01"}
+    pool = newest + [older]
+    asked = {}
+
+    def search(boards, keyword="", location="", limit=20, fetch=None):
+        asked["limit"] = limit
+        return {"count": len(pool[:limit]), "total": len(pool), "jobs": pool[:limit],
+                "boards": [{"board": "test", "ok": True, "jobs": len(pool), "matches": len(pool)}]}
+
+    monkeypatch.setattr(backend.job_boards, "search", search)
+    body = post_match(backend, {"limit": "3"}).get_json()
+    assert asked["limit"] == job_boards.MAX_LIMIT
+    assert body["count"] == len(body["jobs"]) == 3
+    assert body["jobs"][0]["jobId"] == "old"
+    assert body["jobs"][0]["skillMatch"] == 100
+    assert body["ranked"] == len(pool)
