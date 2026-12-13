@@ -82,6 +82,7 @@ def _site_answers(meet_url=MEET):
             '{"boards": [{"board": "ashby:linear", "ok": true, "jobs": 9}, '
             '{"board": "lever:x", "ok": false, "error": "HTTP 404"}], "count": 1, "jobs": [{}]}',
         ),
+        SITE + live_check.REMOTE_OPENINGS: (200, '{"count": 1, "jobs": [{"location": "Remote (US)"}]}'),
         MEET + "/": (200, "<html>"),
         MEET + "/api/health": (200, '{"ok": true, "livekitConfigured": false}'),
         MEET + "/rooms/test-room": (200, "<html>"),
@@ -263,6 +264,17 @@ def test_live_check_needs_real_jobs_from_the_job_boards(capsys):
     assert failed == ["job boards"]
 
 
+def test_live_check_needs_openings_for_a_typed_remote_region():
+    answers = _site_answers()
+    answers[SITE + live_check.REMOTE_OPENINGS] = (200, '{"count": 0, "jobs": []}')
+    failed = live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers)
+    assert failed == ["remote openings"]
+
+
+def test_the_sample_resume_names_a_location_like_a_visitor():
+    assert live_check.MATCH_FORM["location"] == "San Francisco, CA"
+
+
 def test_live_check_posts_a_sample_resume_and_reports_the_match(capsys):
     answers = _site_answers()
     assert live_check.run(SITE, MEET, attempts=1, pause=0, fetch=answers) == []
@@ -295,7 +307,7 @@ def test_the_sample_resume_is_a_pdf_the_backend_can_match(monkeypatch, mock_back
             {
                 "id": "1",
                 "title": "Software Engineer",
-                "location": "Remote",
+                "location": "SF, NYC",
                 "descriptionPlain": "Python, Go and Kubernetes",
                 "jobUrl": "https://jobs.example/1",
                 "publishedAt": "2026-12-01T00:00:00Z",

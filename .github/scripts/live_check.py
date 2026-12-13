@@ -123,12 +123,17 @@ def match_summary(body):
 
 
 # A made up resume, sent to /api/match_openings to prove the match works end to end.
+# The search form always asks for a location, so the check sends one the way a
+# visitor would type it rather than leaving it blank.
 MATCH_FORM = {
     "keyword": "engineer",
-    "location": "",
+    "location": "San Francisco, CA",
     "limit": "5",
     "resume": resume_pdf("Sample Resume. Software engineer with Python, SQL, React, AWS and Docker."),
 }
+
+
+REMOTE_OPENINGS = "/api/job_boards?keyword=engineer&location=Remote%2C+US&limit=5"
 
 
 def backend_ready(body):
@@ -147,6 +152,8 @@ CHECKS = [
     ("backend health", "/api/health", lambda s, b: s == 200 and backend_ready(b)),
     # Real postings from the public Greenhouse, Lever and Ashby boards.
     ("job boards", "/api/job_boards?keyword=engineer&limit=5", lambda s, b: s == 200 and jobs_listed(b)),
+    # A typed region the boards write in other ways ("Remote (US)", "US-Remote").
+    ("remote openings", REMOTE_OPENINGS, lambda s, b: s == 200 and jobs_listed(b)),
     # The same openings ranked against a sample resume, with no key needed.
     ("resume match", "/api/match_openings", lambda s, b: s == 200 and resume_matched(b)),
 ]
