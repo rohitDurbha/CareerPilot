@@ -1,0 +1,28 @@
+name: Probe locations
+on:
+  push:
+    branches: [probe-locations]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          cd Project && python - <<'PY'
+          import collections, job_boards as jb
+          boards = jb.parse_boards(jb.DEFAULT_JOB_BOARDS)
+          allj = []
+          for b in boards:
+              _, jobs, err = jb._load_board(b, jb.fetch_json)
+              print(b.label, err, len(jobs or []))
+              allj += jobs or []
+          c = collections.Counter(j["location"] for j in allj)
+          for loc, n in c.most_common(120): print(f"{n:4d} | {loc}")
+          eng = [j for j in allj if jb.matches(j, "engineer", "")]
+          print("engineer total", len(eng))
+          for q in ["San Francisco, CA","San Francisco","San Jose, CA","New York, NY","New York","Seattle, WA","Remote","Remote, US","Remote US","United States","USA","London","London, UK","Bay Area","NYC","Toronto, Canada","Denver, CO"]:
+              print(f"{q!r:22} {sum(jb.matches(j,'engineer',q) for j in allj)}")
+          PY
