@@ -23,6 +23,9 @@ jobs:
           for loc, n in c.most_common(120): print(f"{n:4d} | {loc}")
           eng = [j for j in allj if jb.matches(j, "engineer", "")]
           print("engineer total", len(eng))
-          for q in ["San Francisco, CA","San Francisco","San Jose, CA","New York, NY","New York","Seattle, WA","Remote","Remote, US","Remote US","United States","USA","London","London, UK","Bay Area","NYC","Toronto, Canada","Denver, CO"]:
-              print(f"{q!r:22} {sum(jb.matches(j,'engineer',q) for j in allj)}")
+          import locations
+          old=lambda j,q: (not q.strip()) or (q.strip().lower()=="remote" and j.get("remote")) or q.strip().lower() in (j.get("location") or "").lower()
+          for q in ["San Francisco, CA","San Francisco","San Jose, CA","New York, NY","New York","Seattle, WA","Remote","Remote, US","Remote US","United States","USA","London","London, UK","Bay Area","NYC","Toronto, Canada","Denver, CO","California","Canada","Remote, Europe"]:
+              hits=[j for j in eng if jb.matches(j,'engineer',q)]
+              print(f"{q!r:22} old {sum(bool(old(j,q)) for j in eng):4d} new {len(hits):4d} sample {sorted(set(j['location'] for j in hits))[:6]}")
           PY

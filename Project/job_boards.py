@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
+import locations
+
 BOARD_URLS = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
     "lever": "https://api.lever.co/v0/postings/{slug}?mode=json",
@@ -249,17 +251,15 @@ def _words(text):
 def matches(job, keyword="", location=""):
     """True when every keyword word is in the title and the location fits.
 
-    A location of ``remote`` also matches jobs the board marks as remote.
+    The location is read by Project/locations.py, which knows that "SF" is in
+    the Bay Area, that "Remote (US)" fits "Remote, US" and that "London,
+    United Kingdom" fits "London, UK". A remote search also matches jobs the
+    board marks as remote.
     """
     title_words = set(_words(job.get("jobTitle")))
     if not all(word in title_words for word in _words(keyword)):
         return False
-    wanted = (location or "").strip().lower()
-    if not wanted:
-        return True
-    if wanted == "remote" and job.get("remote"):
-        return True
-    return wanted in (job.get("location") or "").lower()
+    return locations.location_fits(job, location)
 
 
 def _load_board(board, fetch):
