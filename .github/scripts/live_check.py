@@ -134,6 +134,7 @@ MATCH_FORM = {
 
 
 REMOTE_OPENINGS = "/api/job_boards?keyword=engineer&location=Remote%2C+US&limit=5"
+ROLE_IN_SHORT = "/api/job_boards?keyword=SWE&limit=5"
 
 
 def backend_ready(body):
@@ -154,6 +155,8 @@ CHECKS = [
     ("job boards", "/api/job_boards?keyword=engineer&limit=5", lambda s, b: s == 200 and jobs_listed(b)),
     # A typed region the boards write in other ways ("Remote (US)", "US-Remote").
     ("remote openings", REMOTE_OPENINGS, lambda s, b: s == 200 and jobs_listed(b)),
+    # A role no title spells this way, so it lists openings only when it is understood.
+    ("role wording", ROLE_IN_SHORT, lambda s, b: s == 200 and jobs_listed(b)),
     # The same openings ranked against a sample resume, with no key needed.
     ("resume match", "/api/match_openings", lambda s, b: s == 200 and resume_matched(b)),
 ]
@@ -174,7 +177,11 @@ def board_summary(body):
     )
 
 
-NOTES = {"job boards": board_summary, "resume match": match_summary}
+def openings_total(body):
+    return f"{json.loads(body).get('total')} openings in all"
+
+
+NOTES = {"job boards": board_summary, "role wording": openings_total, "resume match": match_summary}
 
 
 def health_ok(body):

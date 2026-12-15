@@ -156,6 +156,12 @@ def find_skills(text):
     return [name for _, name in sorted(found)]
 
 
+def names_skill(text, skill):
+    """True when ``text`` names the one listed skill."""
+    patterns = next(patterns for name, patterns in _compiled() if name == skill)
+    return any(pattern.search(text or "") for pattern in patterns)
+
+
 def match(resume_text, job_description, ignore="", resume_skills=None):
     """Compare a resume with one job description.
 

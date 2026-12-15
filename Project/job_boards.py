@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 
 import locations
+import roles
 
 BOARD_URLS = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
@@ -244,20 +245,17 @@ def fetch_json(url, timeout=TIMEOUT_SECONDS):
         return json.loads(response.read().decode("utf-8"))
 
 
-def _words(text):
-    return [word for word in re.findall(r"[a-z0-9+#]+", (text or "").lower()) if word]
-
-
 def matches(job, keyword="", location=""):
-    """True when every keyword word is in the title and the location fits.
+    """True when the title fits the typed role and the location fits.
 
+    The role is read by Project/roles.py, which knows that "SWE" and "Software
+    Developer" are software engineers and that "front-end" is "frontend".
     The location is read by Project/locations.py, which knows that "SF" is in
     the Bay Area, that "Remote (US)" fits "Remote, US" and that "London,
     United Kingdom" fits "London, UK". A remote search also matches jobs the
     board marks as remote.
     """
-    title_words = set(_words(job.get("jobTitle")))
-    if not all(word in title_words for word in _words(keyword)):
+    if not roles.title_fits(job, keyword):
         return False
     return locations.location_fits(job, location)
 
