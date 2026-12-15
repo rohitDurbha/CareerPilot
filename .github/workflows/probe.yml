@@ -1,0 +1,30 @@
+name: Probe roles
+on:
+  push:
+    branches: [probe-roles]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          cd Project && python - <<'PY'
+          import collections, re, job_boards as jb
+          allj = []
+          for b in jb.parse_boards(jb.DEFAULT_JOB_BOARDS):
+              _, jobs, err = jb._load_board(b, jb.fetch_json)
+              print(b.label, err, len(jobs or []))
+              allj += jobs or []
+          for q in ["Software Engineer","Software Developer","Software Engineering","SWE","Frontend Engineer","Front End Engineer","Front-end Developer","Backend Engineer","Back end engineer","Full Stack Engineer","Fullstack Developer","Full-stack","Web Developer","Machine Learning Engineer","ML Engineer","AI Engineer","Data Analyst","Data Scientist","Data Science","Data Scientists","Data Engineer","Business Analyst","Product Manager","PM","Product Management","Product Designer","UX Designer","Designer","Intern","Internship","Software Engineer Intern","New Grad","DevOps Engineer","SRE","Site Reliability Engineer","Security Engineer","QA Engineer","Account Executive","Sales","Recruiter","Marketing Manager","Senior Software Engineer","Sr Software Engineer","Engineering Manager","Solutions Architect","Technical Writer","Project Manager","Program Manager","Python Developer","Mobile Engineer","iOS Developer","Accountant","Customer Support","Research Scientist"]:
+              print(f"{q!r:28} {sum(jb.matches(j,q) for j in allj)}")
+          c = collections.Counter(w for j in allj for w in set(jb._words(j["jobTitle"])))
+          print(" ".join(f"{w}:{n}" for w,n in c.most_common(330)))
+          pat=re.compile(r"engineer|develop|data|scien|intern|grad|design|analyst|product m|reliab|account|research|\bml\b|machine", re.I)
+          t = collections.Counter(j["jobTitle"] for j in allj if pat.search(j["jobTitle"]))
+          print("\n".join(f"{n:3d} {x}" for x,n in sorted(t.items())))
+          PY
