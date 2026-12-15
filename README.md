@@ -82,13 +82,13 @@ Every key is on a free tier, so each call is sized to fit inside the published l
 
 | Provider | Model | Used for | Free tier limits |
 | --- | --- | --- | --- |
-| Groq | `openai/gpt-oss-20b` | Resume scoring, the interviewer's replies, the key check | 30 requests and 8K tokens a minute, 1K requests and 200K tokens a day |
-| Groq | `whisper-large-v3-turbo` | The interviewer's ears | 2,000 requests a day, as Groq reported to the key check |
+| Groq | `openai/gpt-oss-20b` | Resume scoring, the interviewer's replies, the key check | 10 requests and 8K tokens a minute, 100 requests and 200K tokens a day |
+| Groq | `whisper-large-v3-turbo` | The interviewer's ears | 100 requests a day, down from 2,000 on December 15, 2026, as Groq reported to the key check |
 | Groq | `canopylabs/orpheus-v1-english` | The interviewer's voice | 100 requests and 3,600 tokens a day, 200 characters a request |
 | Gemini | `gemini-3.5-flash-lite` | The daily key check | Shown only in the Google AI Studio dashboard for each key |
 | LiveKit Cloud | Build plan agent hosting | Running the interviewer worker | One agent deployment, 5 concurrent agent sessions and 1,000 agent session minutes a month, no cold start prevention |
 
-The Groq figures are the Developer plan base limits on Groq's rate limits page, checked December 3, 2026, which the free tier never goes above. Resume scoring may use 30% of the GPT-OSS daily allowance and the interviews 50%, which leaves room for mistakes. A search cuts the resume to 3,500 characters and each description to 800, scores three jobs per request with output capped at 700 tokens, and stops after six jobs, so it costs about 6,100 tokens at most. The day's total lives in a `groq_usage` collection so every serverless call sees the same count. When the share runs out or Groq answers 429, scoring stops without retrying and the jobs stay unscored. Each request logs its tokens to the function log, and the interviewer logs what each model used when a session ends.
+The Groq figures are the base limits on Groq's rate limits page plus the daily requests Groq reports for this key, checked December 15, 2026. Groq lowered several of them that week, so the daily key check now compares the limits Groq reports with the ones in `interview_agent/groq_budget.py` and fails when Groq allows less. Resume scoring may use 30% of the GPT-OSS daily allowance and the interviews 50%, which leaves room for mistakes. A search cuts the resume to 3,500 characters and each description to 800, scores three jobs per request with output capped at 700 tokens, and stops after six jobs, so it costs about 6,100 tokens at most. The day's total lives in a `groq_usage` collection so every serverless call sees the same count. When the share runs out or Groq answers 429, scoring stops without retrying and the jobs stay unscored. Each request logs its tokens to the function log, and the interviewer logs what each model used when a session ends.
 
 Two interviews a day of at most about fifteen minutes each come to roughly 900 agent minutes a month, inside LiveKit's 1,000. LiveKit closes an interview room two minutes after the last person leaves, so an abandoned tab does not keep the worker busy.
 

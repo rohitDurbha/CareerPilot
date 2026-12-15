@@ -52,7 +52,8 @@ def calls(monkeypatch, audio):
         sent.append((url, body))
         for fragment, queue in answers.items():
             if fragment in url:
-                return queue.pop(0)
+                # An answer may leave out the headers when a test ignores them.
+                return (*queue.pop(0), {})[:3]
         raise AssertionError(f"unexpected request to {url}")
 
     monkeypatch.setattr(key_check, "post_json", fake_post)
@@ -126,6 +127,7 @@ def test_requests_name_the_client(monkeypatch):
 
     class FakeResponse:
         status = 200
+        headers = {"X-RateLimit-Limit-Requests": "100"}
 
         def __enter__(self):
             return self
@@ -141,7 +143,8 @@ def test_requests_name_the_client(monkeypatch):
         return FakeResponse()
 
     monkeypatch.setattr(key_check.urllib.request, "urlopen", fake_urlopen)
-    key_check.post_json("https://api.example.test", {}, {"Authorization": "Bearer x"})
+    answer = key_check.post_json("https://api.example.test", {}, {"Authorization": "Bearer x"})
+    assert answer == (200, {}, {"x-ratelimit-limit-requests": "100"})
     assert seen["User-agent"].startswith("careerpilot-key-check")
     assert seen["Authorization"] == "Bearer x"
 
@@ -234,3 +237,40 @@ def test_multipart_body_carries_the_fields_and_the_file():
     assert b'name="file"; filename="a.wav"' in body
     assert b"DATA" in body
     assert body.endswith(f"--{boundary}--\r\n".encode())
+
+
+def test_chat_model_reports_what_is_left_today(calls, capsys):
+    _, answers = calls
+    answers["groq"] = [(*GROQ_OK, {**LIMITS, "x-ratelimit-limit-tokens": "8000"})]
+    answers["gemini-3.5-flash-lite"] = [GEMINI_OK]
+    assert key_check.main(KEYS) == 0
+    out = capsys.readouterr().out
+    assert "total=40, requests left today 99 of 100" in out
+    assert "::error::" not in out
+
+
+def test_a_lowered_chat_limit_fails_the_run(calls, capsys):
+    _, answers = calls
+    low = {"x-ratelimit-limit-requests": "50", "x-ratelimit-limit-tokens": "6000"}
+    answers["groq"] = [(*GROQ_OK, low)]
+    answers["gemini-3.5-flash-lite"] = [GEMINI_OK]
+    assert key_check.main(KEYS) == 1
+    out = capsys.readouterr().out
+    assert "::error::Groq now allows 50 requests a day for openai/gpt-oss-20b" in out
+    assert "::error::Groq now allows 6000 tokens a minute for openai/gpt-oss-20b" in out
+
+
+def test_a_lowered_whisper_limit_fails_the_run_even_while_orpheus_waits(calls, audio, capsys):
+    _, answers = calls
+    answers["groq"] = [GROQ_OK]
+    answers["gemini-3.5-flash-lite"] = [GEMINI_OK]
+    _, audio_answers = audio
+    terms = b'{"error": {"message": "terms", "code": "model_terms_required"}}'
+    audio_answers["audio/speech"] = [(400, terms, {})]
+    audio_answers["audio/transcriptions"] = [
+        (200, b'{"text": ""}', {"x-ratelimit-limit-requests": "40", "x-ratelimit-remaining-requests": "39"})
+    ]
+    assert key_check.main(KEYS) == 1
+    out = capsys.readouterr().out
+    assert out.count("Groq now allows 40 requests a day for whisper-large-v3-turbo") == 1
+    assert "::warning::Groq canopylabs/orpheus-v1-english needs its terms accepted" in out

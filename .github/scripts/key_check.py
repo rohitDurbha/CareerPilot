@@ -15,19 +15,19 @@ sentence and Whisper transcribes that same audio, so each voice model gets one
 request a day. When Orpheus fails, Whisper hears one second of silence instead
 so both failures still show up separately.
 
-Free tier limits checked on November 25 and 27, 2026
-  Groq openai/gpt-oss-20b   30 requests and 8K tokens a minute,
-                            1K requests and 200K tokens a day
+Free tier limits, December 15, 2026
+  Groq openai/gpt-oss-20b   10 requests and 8K tokens a minute,
+                            100 requests and 200K tokens a day
   Groq canopylabs/orpheus-v1-english
                             10 requests and 1.2K tokens a minute,
                             100 requests and 3.6K tokens a day,
                             200 characters per request
   Groq whisper-large-v3-turbo
-                            20 requests a minute, 2K requests a day,
+                            20 requests a minute, 100 requests a day,
                             7.2K audio seconds an hour, 28.8K a day
                             (console.groq.com/docs/rate-limits)
-  One daily run takes 1 of the 100 Orpheus requests and about 10 tokens, and
-  1 Whisper request billed as 10 audio seconds. The interviewer budget shares
+  One daily run takes 1 of each model's 100 requests, about 10 Orpheus tokens
+  and 10 billed Whisper seconds. The interviewer budget shares
   out 80% of the daily limits, so the key check fits in what is left.
   Gemini                    published only in the Google AI Studio dashboard,
                             so this check stays at one request a day
@@ -49,6 +49,11 @@ import urllib.error
 import urllib.request
 import uuid
 import wave
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "interview_agent"))
+
+import groq_budget  # noqa: E402
 
 PROMPT = "Reply with the single word ok."
 
@@ -81,6 +86,10 @@ class CheckFailed(Exception):
     pass
 
 
+def lowered(headers):
+    return {name.lower(): value for name, value in (headers or {}).items()}
+
+
 def post_json(url, body, headers, timeout=60):
     request = urllib.request.Request(
         url,
@@ -96,15 +105,15 @@ def post_json(url, body, headers, timeout=60):
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, json.loads(response.read() or b"{}")
+            return response.status, json.loads(response.read() or b"{}"), lowered(response.headers)
     except urllib.error.HTTPError as error:
         text = error.read().decode("utf-8", "replace")
         try:
-            return error.code, json.loads(text)
+            return error.code, json.loads(text), lowered(error.headers)
         except ValueError:
-            return error.code, {"error": text[:300]}
+            return error.code, {"error": text[:300]}, lowered(error.headers)
     except OSError as error:
-        return 0, {"error": str(error)}
+        return 0, {"error": str(error)}, {}
 
 
 def post_bytes(url, data, headers, timeout=60):
@@ -114,9 +123,9 @@ def post_bytes(url, data, headers, timeout=60):
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read(), {k.lower(): v for k, v in response.headers.items()}
+            return response.status, response.read(), lowered(response.headers)
     except urllib.error.HTTPError as error:
-        return error.code, error.read(), {k.lower(): v for k, v in (error.headers or {}).items()}
+        return error.code, error.read(), lowered(error.headers)
     except OSError as error:
         return 0, json.dumps({"error": str(error)}).encode("utf-8"), {}
 
@@ -167,6 +176,29 @@ def limits(headers):
     return ""
 
 
+def over_budget(model, headers):
+    """Error lines for each limit Groq reports below the one the code plans for.
+
+    Groq lowers free tier limits without notice. The interviewer and the resume
+    scorer share out the limits in groq_budget.PUBLISHED_LIMITS, so a lower real
+    limit means they would run into 429 errors. Groq sends the daily requests
+    and the per minute tokens with every reply. It never sends the daily tokens.
+    """
+    planned = groq_budget.PUBLISHED_LIMITS.get(model, {})
+    lines = ""
+    for header, limit, unit in (
+        ("x-ratelimit-limit-requests", "rpd", "requests a day"),
+        ("x-ratelimit-limit-tokens", "tpm", "tokens a minute"),
+    ):
+        real = str(headers.get(header) or "")
+        if real.isdigit() and limit in planned and int(real) < planned[limit]:
+            lines += (
+                f"\n::error::Groq now allows {real} {unit} for {model}, but "
+                f"interview_agent/groq_budget.py plans for {planned[limit]}"
+            )
+    return lines
+
+
 TERMS_REQUIRED = "needs its terms accepted once in the Groq console playground"
 
 
@@ -184,7 +216,7 @@ def explain(status, body):
 
 
 def check_groq(key):
-    status, body = post_json(
+    status, body, headers = post_json(
         GROQ_URL,
         {
             "model": GROQ_MODEL,
@@ -199,14 +231,15 @@ def check_groq(key):
     usage = body.get("usage") or {}
     return (
         f"Groq {GROQ_MODEL} ok, tokens prompt={usage.get('prompt_tokens')} "
-        f"completion={usage.get('completion_tokens')} total={usage.get('total_tokens')}"
+        f"completion={usage.get('completion_tokens')} total={usage.get('total_tokens')}{limits(headers)}"
+        + over_budget(GROQ_MODEL, headers)
     )
 
 
 def check_gemini(key):
     refused = []
     for model in GEMINI_MODELS:
-        status, body = post_json(
+        status, body, _ = post_json(
             GEMINI_URL.format(model=model),
             {
                 "contents": [{"parts": [{"text": PROMPT}]}],
@@ -250,6 +283,7 @@ def check_groq_voice(key):
         reports.append(
             f"Groq {TTS_MODEL} ok, spoke {len(VOICE_LINE)} characters "
             f"into {len(raw)} bytes{limits(headers)}"
+            + over_budget(TTS_MODEL, headers)
         )
     else:
         audio = silent_wav()
@@ -267,7 +301,7 @@ def check_groq_voice(key):
     answer = decode(raw)
     if status == 200 and isinstance(answer, dict) and "text" in answer:
         heard = answer["text"].strip()
-        reports.append(f'Groq {STT_MODEL} ok, heard "{heard[:80]}"{limits(headers)}')
+        reports.append(f'Groq {STT_MODEL} ok, heard "{heard[:80]}"{limits(headers)}' + over_budget(STT_MODEL, headers))
     else:
         failures.append(f"Groq {STT_MODEL} {explain(status, answer)}")
     return reports, failures
@@ -275,11 +309,16 @@ def check_groq_voice(key):
 
 def report_voice(key):
     reports, failures = check_groq_voice(key)
-    for line in reports:
-        print(line)
-    if failures:
-        raise CheckFailed("\n".join(failures))
-    return None
+    lines = "\n".join(reports).split("\n")
+    if not failures:
+        return "\n".join(lines)
+    # main() prints each failure as an error, so a lowered limit joins them.
+    for line in lines:
+        if line.startswith("::error::"):
+            failures.append(line.removeprefix("::error::"))
+        elif line:
+            print(line)
+    raise CheckFailed("\n".join(failures))
 
 
 CHECKS = (
@@ -292,6 +331,7 @@ CHECKS = (
 def main(env=os.environ):
     failures = []
     missing = set()
+    over = False
     for name, check in CHECKS:
         key = env.get(name, "").strip()
         if not key:
@@ -303,6 +343,7 @@ def main(env=os.environ):
             line = check(key)
             if line:
                 print(line)
+                over = over or "::error::" in line
         except CheckFailed as error:
             failures.extend(str(error).split("\n"))
     setup = [failure for failure in failures if TERMS_REQUIRED in failure]
@@ -311,7 +352,7 @@ def main(env=os.environ):
         print(f"::warning::{line}")
     for failure in errors:
         print(f"::error::{failure}")
-    return 1 if errors else 0
+    return 1 if errors or over else 0
 
 
 if __name__ == "__main__":

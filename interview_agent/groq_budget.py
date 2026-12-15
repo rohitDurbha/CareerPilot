@@ -7,9 +7,10 @@ never higher, so those numbers are used as an upper bound here. Each interview
 gets an equal share of the daily allowance, after a safety margin, so a day of
 CAREERPILOT_INTERVIEWS_PER_DAY interviews stays under it.
 
-Orpheus is the tightest limit by far (100 requests and 3,600 tokens a day, and
-at most 200 characters per request), so speech is merged into as few chunks of
-up to 200 characters as possible and paced under its per minute limit.
+Every model is held to 100 requests a day, and Orpheus also to 3,600 tokens a
+day and 200 characters per request, so speech is merged into as few chunks of up
+to 200 characters as possible and paced under its per minute limit. With two
+interviews a day, the interviewer may reply 25 times and hear 40 answers in each.
 
 This module has no LiveKit imports, so it can be tested on its own.
 """
@@ -27,11 +28,15 @@ LLM_MODEL = "openai/gpt-oss-20b"
 TTS_MODEL = "canopylabs/orpheus-v1-english"
 TTS_VOICE = "autumn"
 
-# Developer plan base limits from https://console.groq.com/docs/rate-limits,
-# read on November 27, 2026. The free tier is at most this.
+# The daily requests here are what Groq reports for the project's key in its
+# rate limit headers. Whisper fell from 2,000 to 100 a day on December 15, 2026,
+# and GPT-OSS 20B from 30 to 10 a minute and 1,000 to 100 a day the same week.
+# The rest are the Developer plan base limits from
+# https://console.groq.com/docs/rate-limits. The daily key check compares this
+# table with the headers and fails when Groq allows less than it says.
 PUBLISHED_LIMITS = {
-    LLM_MODEL: {"rpm": 30, "rpd": 1_000, "tpm": 8_000, "tpd": 200_000},
-    STT_MODEL: {"rpm": 20, "rpd": 2_000, "audio_seconds_per_hour": 7_200, "audio_seconds_per_day": 28_800},
+    LLM_MODEL: {"rpm": 10, "rpd": 100, "tpm": 8_000, "tpd": 200_000},
+    STT_MODEL: {"rpm": 20, "rpd": 100, "audio_seconds_per_hour": 7_200, "audio_seconds_per_day": 28_800},
     TTS_MODEL: {"rpm": 10, "rpd": 100, "tpm": 1_200, "tpd": 3_600},
 }
 

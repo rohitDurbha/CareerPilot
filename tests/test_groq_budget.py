@@ -25,6 +25,7 @@ def test_default_share_fits_two_interviews_a_day_under_the_published_limits():
     # Characters are turned into tokens at a pessimistic three per token.
     assert caps.tts_characters / gb.TTS_CHARS_PER_TOKEN * per_day <= tts["tpd"] * gb.SAFETY_SHARE
     assert caps.llm_tokens * per_day <= llm["tpd"] * gb.LLM_SHARE
+    assert caps.stt_requests * per_day <= stt["rpd"] * gb.SAFETY_SHARE
     assert caps.llm_requests * per_day <= llm["rpd"] * gb.LLM_SHARE
     assert caps.stt_audio_seconds <= stt["audio_seconds_per_hour"]
     assert caps.stt_audio_seconds * per_day <= stt["audio_seconds_per_day"]
@@ -67,7 +68,7 @@ def test_usage_is_counted_per_model_and_reported():
     assert (usage.stt_requests, usage.stt_audio_seconds) == (1, 4.5)
     assert (usage.tts_requests, usage.tts_characters) == (1, 150)
     summary = budget.summary()
-    assert "openai/gpt-oss-20b 1/250 requests, 900 prompt and 80 completion tokens" in summary
+    assert "openai/gpt-oss-20b 1/25 requests, 900 prompt and 80 completion tokens" in summary
     assert "canopylabs/orpheus-v1-english 1/40 requests, 150/4320 characters" in summary
 
 

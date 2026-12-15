@@ -10,10 +10,11 @@ dashboard shows always adds up to the number beside it.
 
 Free tier sizing
 ----------------
-Groq publishes Developer plan base limits for ``openai/gpt-oss-20b`` of 30
-requests and 8,000 tokens a minute and 1,000 requests and 200,000 tokens a day
-(https://console.groq.com/docs/rate-limits, read on December 3, 2026). The free
-tier is never higher, so those are the upper bound.
+Groq publishes base limits for ``openai/gpt-oss-20b`` of 10 requests and 8,000
+tokens a minute and 100 requests and 200,000 tokens a day
+(https://console.groq.com/docs/rate-limits, December 2026, down from 30 and
+1,000 requests). The free tier is never higher, so those are the upper bound,
+and the daily key check fails when Groq reports less than that for the key.
 
 * The interviewer already plans around the same model (interview_agent/
   groq_budget.py), so resume scoring takes a fixed 30% of the daily limits and
@@ -23,7 +24,7 @@ tier is never higher, so those are the upper bound.
   effort, which comes to at most about 3,150 tokens a request counted at three
   characters a token. One search scores up to six jobs in two requests, under
   6,400 tokens, which is 80% of the per minute limit.
-* The day's share (60,000 tokens and 300 requests) is about nine searches.
+* The day's share (60,000 tokens and 30 requests) is about nine searches.
   Usage is kept per UTC day in a ledger, which the backend stores in MongoDB so
   every serverless call sees the same count. A search that would pass the
   share, or a 429 answer from Groq, stops scoring and leaves the rest unscored
@@ -45,7 +46,7 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # Groq sits behind Cloudflare, which refuses Python's default User-Agent.
 USER_AGENT = "CareerPilot-resume-scoring/1.0"
 
-PUBLISHED_LIMITS = {"rpm": 30, "rpd": 1_000, "tpm": 8_000, "tpd": 200_000}
+PUBLISHED_LIMITS = {"rpm": 10, "rpd": 100, "tpm": 8_000, "tpd": 200_000}
 # Share of the daily limits that resume scoring may use.
 DAILY_SHARE = 0.3
 # Share of the per minute limits one burst of requests may use.
