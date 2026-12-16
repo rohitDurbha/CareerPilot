@@ -165,7 +165,7 @@ describe('what a search tells the visitor', () => {
   it('says so when the dashboard has samples instead', () => {
     const search = { matches: null, kept: false, outcome: mock, reason: '' };
     expect(searchMessage(search).text).toContain('sample jobs');
-    expect(searchMessage({ ...search, outcome: live }).text).toContain('saved and scored');
+    expect(searchMessage({ ...search, outcome: live }).text).toContain('recent openings');
   });
 
   it('keeps the matches when only the scoring failed', () => {

@@ -208,10 +208,11 @@ class FakeCollection:
         return self.cursor
 
 
-def test_latest_jobs_returns_newest_and_best_scored_first(monkeypatch, backend):
+def test_latest_jobs_returns_newest_first_without_anyones_scores(monkeypatch, backend):
     first_id = ObjectId()
     docs = [
-        {"_id": first_id, "title": "Data Analyst", "resumeScore": 91},
+        {"_id": first_id, "title": "Data Analyst", "resumeScore": 91, "matchedSkills": ["SQL"],
+         "scoreSummary": "Five years of SQL.", "scoreBreakdown": {"skills": 90}},
         {"_id": ObjectId(), "title": "BI Engineer", "resumeScore": 77},
         {"_id": ObjectId(), "title": "ML Intern", "resumeScore": 60},
     ]
@@ -222,8 +223,8 @@ def test_latest_jobs_returns_newest_and_best_scored_first(monkeypatch, backend):
     assert response.status_code == 200
     body = response.get_json()
     assert body["count"] == 2
-    assert body["jobs"][0] == {"_id": str(first_id), "title": "Data Analyst", "resumeScore": 91}
-    assert collection.cursor.sort_keys == [("lastUpdatedTime", -1), ("resumeScore", -1)]
+    assert body["jobs"][0] == {"_id": str(first_id), "title": "Data Analyst"}
+    assert collection.cursor.sort_keys == [("lastUpdatedTime", -1), ("publishedAt", -1)]
     assert collection.cursor.limit_value == 2
 
 

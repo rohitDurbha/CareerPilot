@@ -214,12 +214,11 @@ export function searchMessage(search: {
   const { matches, kept, outcome, reason } = search;
   if (matches === null) {
     if (!outcome) return { text: `The search did not finish. ${reason}`, ok: false };
-    return outcome.mock
-      ? {
-          text: 'Your resume could not be matched here, so the dashboard shows sample jobs.',
-          ok: true,
-        }
-      : { text: 'Your matching jobs are saved and scored.', ok: true };
+    const shown = outcome.mock ? 'sample jobs' : 'recent openings without your scores';
+    return {
+      text: `Your resume could not be matched here, so the dashboard shows ${shown}.`,
+      ok: true,
+    };
   }
   if (matches === 0) {
     return { text: 'No live openings fit this search. Try a broader role or location.', ok: true };

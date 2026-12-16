@@ -27,7 +27,7 @@ from config import MissingSettingError, load_settings, service_status
 # See Project/.env.example for the full list.
 settings = load_settings()
 
-# MongoDB holds the scored jobs that /latest_jobs returns. The client is only
+# MongoDB holds the searched jobs that /latest_jobs returns. The client is only
 # created the first time a real request needs it, so mock mode and tests never
 # open a connection.
 pymongo_collection = None
@@ -258,35 +258,23 @@ async def search_jobs(keyword, location, resume_text=""):
     return {"status": 200, "data": data}, jobs
 
 
-def save_scores(scores):
-    """Write each job's score and breakdown onto its saved job by jobId."""
-    if not scores:
-        return 0
-    operations = [
-        UpdateOne({"jobId": score["jobId"]}, {"$set": {k: v for k, v in score.items() if k != "jobId"}})
-        for score in scores
-    ]
-    result = jobs_collection().bulk_write(operations, ordered=False)
-    return result.modified_count
-
-
 def run_scoring(resume_text, jobs, api_key):
-    outcome = resume_scoring.score_jobs(
+    return resume_scoring.score_jobs(
         resume_text,
         jobs,
         api_key,
         ledger=resume_scoring.MongoLedger(usage_collection()),
         window=scoring_window,
     )
-    outcome["saved"] = save_scores(outcome["scores"])
-    return outcome
 
 
 async def score_resume(resume_text, jobs, api_key):
     """Score the resume against the searched jobs on the Groq free tier.
 
     Mock mode replays the sample scores. Live mode scores the first few jobs
-    with Groq and saves each score with its breakdown. Scoring that stops at a
+    with Groq and returns each score with its breakdown to the visitor who sent
+    the resume. Scores are never saved, because every visitor shares the jobs
+    collection. Scoring that stops at a
     free tier limit still succeeds for the jobs it did score.
     """
     if settings.mock_mode:
@@ -591,6 +579,14 @@ def match_openings():
     return response, (200 if answered else 502)
 
 # --- Synchronous /latest_jobs endpoint using PyMongo ---
+
+# What a score says about one person's resume. Searches before December 2026
+# wrote these on the shared jobs, so they are also removed when jobs are read.
+RESUME_FIELDS = (
+    "resumeScore", "score", "scoreBreakdown", "matchedSkills", "missingSkills", "scoreSummary", "scoredBy",
+)
+
+
 @app.route("/latest_jobs", methods=["GET"])
 def latest_jobs():
     # MongoDB treats a limit of 0 as no limit, so only positive numbers are allowed.
@@ -606,12 +602,13 @@ def latest_jobs():
     try:
         cursor = jobs_collection().find().sort([
             ("lastUpdatedTime", -1),
-            ("resumeScore", -1)
+            ("publishedAt", -1)
         ]).limit(limit)
         jobs = []
         for doc in cursor:
-            doc["_id"] = str(doc["_id"])
-            jobs.append(doc)
+            job = {key: value for key, value in doc.items() if key not in RESUME_FIELDS}
+            job["_id"] = str(doc["_id"])
+            jobs.append(job)
         return jsonify({"count": len(jobs), "jobs": jobs})
 
     except Exception as e:

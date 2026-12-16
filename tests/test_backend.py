@@ -131,14 +131,14 @@ def test_trigger_saves_board_jobs_then_scores_them(monkeypatch, backend):
 
     assert scoring["data"]["source"] == "groq"
     assert scoring["data"]["scored"] == 2 and scoring["data"]["unscored"] == 0
-    score_ops = collection.operations[2:]
-    assert [op._filter for op in score_ops] == saved
-    scored = score_ops[0]._doc["$set"]
+    scored = scoring["data"]["scores"][0]
+    assert scored["jobId"] == "ashby-linear-1"
     # 80 * 0.5 + 70 * 0.35 + 60 * 0.15 = 73.5, rounded half up.
     assert scored["resumeScore"] == 74
     assert scored["scoreBreakdown"] == {"skills": 80, "experience": 70, "education": 60}
     assert scored["matchedSkills"] == ["SQL"] and scored["missingSkills"] == ["dbt"]
-    assert "jobId" not in scored and not score_ops[0]._upsert
+    # The score goes back to this visitor and never onto the shared jobs.
+    assert len(collection.operations) == 2
     # The day's Groq usage is counted in MongoDB for every serverless call.
     assert list(collection.usage.values()) == [{"requests": 1, "tokens": 1100}]
 

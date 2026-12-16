@@ -74,15 +74,24 @@ export function DashboardClient() {
     router.push(`/rooms/${room}`);
   };
 
+  // Without a search of their own, a visitor sees what others last found.
+  const recent = !own && jobs.state === 'ready' && jobs.jobs.length > 0;
   const samples = !own && jobs.state === 'ready' && areSampleJobs(jobs.jobs);
 
   return (
     <>
-      <h1 className={styles.title}>{samples ? 'Sample job matches' : 'Your job matches'}</h1>
+      <h1 className={styles.title}>
+        {samples ? 'Sample job matches' : recent ? 'Recent openings' : 'Your job matches'}
+      </h1>
       {samples ? (
         <p className={styles.sampleNote} data-matches="samples">
           These are made up jobs that show what the dashboard looks like.{' '}
           <Link href="/jobs">Search with your resume</Link> to see your own matches here.
+        </p>
+      ) : recent ? (
+        <p className={styles.sampleNote} data-matches="recent">
+          These are openings from recent searches. <Link href="/jobs">Search with your resume</Link>{' '}
+          to see how well you match.
         </p>
       ) : (
         <div className={styles.prefs}>

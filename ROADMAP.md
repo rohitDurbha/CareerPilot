@@ -97,7 +97,9 @@ Every session opens the live link first, adds anything broken here, and fixes th
   - [x] a. `meet/lib/savedMatches.ts` keeps the ten best openings of the last search in the browser, never the resume, and the dashboard lists them with their skill match, matched and missing skills, Apply and Train. Any Groq scores from `/trigger` are added to the same openings by `jobId`. A link clears them.
   - [x] b. Until a visitor searches, the mock dashboard is titled Sample job matches and says the jobs are made up. The search page now says what really happened, including when nothing fits, when the browser blocks storage and when only the scoring failed.
   - [x] c. The deploy browser check uploads a small resume, searches and fails unless the dashboard lists that search's openings. It reads `/health` first and skips the search in live mode. Checked locally at desktop and phone width against saved board answers, where Train on a real opening sent its own title and description to the interviewer.
-- [ ] 14. Keep visitors apart in live mode. `/latest_jobs` reads one shared collection, so once `MONGO_URI` is saved, a visitor who has not searched yet would see other people's searches and resume scores. Give each search an owner, or serve only unscored postings to visitors, before turning live mode on.
+- [x] 14. Keep visitors apart in live mode, which turns itself on once `MONGO_URI` and the webhook are saved.
+  - [x] a. `/trigger` used to write each resume score, its skills and its summary onto the job that every visitor shares. Scores now go back only to the visitor who sent the resume, and `/latest_jobs` drops any score an earlier search left in MongoDB.
+  - [x] b. A visitor without a search of their own sees those postings under the title Recent openings, with a link to search with a resume.
 
 ## Needs Rohit
 
