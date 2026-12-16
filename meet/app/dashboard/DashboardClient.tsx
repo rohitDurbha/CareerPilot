@@ -6,7 +6,7 @@ import * as React from 'react';
 import styles from '@/styles/CareerPilot.module.css';
 import { JobCard } from '@/lib/JobCards';
 import { interviewRoomFor } from '@/lib/interviewRoom';
-import { byScore, jobDescription, jobTitle, type Job } from '@/lib/jobs';
+import { areSampleJobs, byScore, jobDescription, jobTitle, type Job } from '@/lib/jobs';
 import {
   DEFAULT_PREFS,
   fetchLatestJobs,
@@ -14,6 +14,15 @@ import {
   startInterviewAgents,
   type SearchPrefs,
 } from '@/lib/jobsClient';
+import { clearMatches, loadMatches, type SavedMatches } from '@/lib/savedMatches';
+
+function browserStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 type Jobs = { state: 'loading' } | { state: 'ready'; jobs: Job[] } | { state: 'failed' };
 
@@ -21,14 +30,19 @@ export function DashboardClient() {
   const router = useRouter();
   const [prefs, setPrefs] = React.useState<SearchPrefs>(DEFAULT_PREFS);
   const [jobs, setJobs] = React.useState<Jobs>({ state: 'loading' });
+  // The visitor's own last search, which comes before anything on the backend.
+  const [own, setOwn] = React.useState<SavedMatches | null>(null);
+  const [cleared, setCleared] = React.useState(0);
   const [training, setTraining] = React.useState<Job | null>(null);
 
   React.useEffect(() => {
-    let storage: Storage | undefined;
-    try {
-      storage = window.localStorage;
-    } catch {
-      storage = undefined;
+    const storage = browserStorage();
+    const saved = loadMatches(storage);
+    setOwn(saved);
+    if (saved) {
+      setPrefs(saved.prefs);
+      setJobs({ state: 'ready', jobs: [...saved.jobs].sort(byScore) });
+      return;
     }
     setPrefs(loadPrefs(storage, new URLSearchParams(window.location.search)));
 
@@ -39,7 +53,13 @@ export function DashboardClient() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [cleared]);
+
+  const onClear = () => {
+    clearMatches(browserStorage());
+    setJobs({ state: 'loading' });
+    setCleared((count) => count + 1);
+  };
 
   const onTrain = async (job: Job) => {
     setTraining(job);
@@ -54,19 +74,38 @@ export function DashboardClient() {
     router.push(`/rooms/${room}`);
   };
 
+  const samples = !own && jobs.state === 'ready' && areSampleJobs(jobs.jobs);
+
   return (
     <>
-      <h1 className={styles.title}>Your job matches</h1>
-      <div className={styles.prefs}>
-        <div>
-          <span className={styles.prefLabel}>Looking for</span>
-          <span className={styles.prefValue}>{prefs.keyword}</span>
+      <h1 className={styles.title}>{samples ? 'Sample job matches' : 'Your job matches'}</h1>
+      {samples ? (
+        <p className={styles.sampleNote} data-matches="samples">
+          These are made up jobs that show what the dashboard looks like.{' '}
+          <Link href="/jobs">Search with your resume</Link> to see your own matches here.
+        </p>
+      ) : (
+        <div className={styles.prefs}>
+          <div>
+            <span className={styles.prefLabel}>Looking for</span>
+            <span className={styles.prefValue}>{prefs.keyword}</span>
+          </div>
+          <div>
+            <span className={styles.prefLabel}>Location</span>
+            <span className={styles.prefValue}>{prefs.location}</span>
+          </div>
         </div>
-        <div>
-          <span className={styles.prefLabel}>Location</span>
-          <span className={styles.prefValue}>{prefs.location}</span>
-        </div>
-      </div>
+      )}
+      {own && (
+        <p className={styles.muted} data-matches="own">
+          Live openings from your search on{' '}
+          {new Date(own.savedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}, kept only
+          in this browser.{' '}
+          <button type="button" className={styles.toggle} onClick={onClear}>
+            Clear them
+          </button>
+        </p>
+      )}
 
       {jobs.state === 'loading' && <p className={styles.muted}>Fetching your job matches…</p>}
       {jobs.state === 'failed' && (
@@ -76,10 +115,12 @@ export function DashboardClient() {
       )}
       {jobs.state === 'ready' && jobs.jobs.length === 0 && (
         <div className={styles.card} data-dashboard="empty">
-          <p className={styles.status}>No matching jobs yet.</p>
+          <p className={styles.status}>
+            {own ? 'No live openings fit your last search.' : 'No matching jobs yet.'}
+          </p>
           <p className={styles.muted}>
-            Run a search from the <Link href="/jobs">job search page</Link> and your scored matches
-            will show up here.
+            {own ? 'Try a broader role or location on the ' : 'Run a search from the '}
+            <Link href="/jobs">job search page</Link> and your scored matches will show up here.
           </p>
         </div>
       )}

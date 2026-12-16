@@ -68,13 +68,31 @@ export async function matchOpenings(
   };
 }
 
+export interface SearchOutcome {
+  /** True when the backend replayed its samples instead of searching. */
+  mock: boolean;
+  /** The resume scores of real openings, keyed by jobId. Empty in mock mode. */
+  scores: Job[];
+}
+
+/** Read the scores from a /trigger answer, leaving out the mock mode samples. */
+export function searchOutcome(body: unknown): SearchOutcome {
+  const results = (body as { results?: unknown } | null)?.results;
+  const parts = (Array.isArray(results) ? results : []).map(
+    (result) => (result as { data?: { mock?: unknown; scores?: unknown } } | null)?.data,
+  );
+  const mock = parts.some((data) => data?.mock === true);
+  const scores = parts.flatMap((data) => (Array.isArray(data?.scores) ? data.scores : []));
+  return { mock, scores: mock ? [] : (scores as Job[]) };
+}
+
 /** Send the search and resume to /trigger, which saves and scores the jobs. */
 export async function submitSearch(
   prefs: SearchPrefs,
   resume: Blob,
   resumeName: string,
   fetchImpl: FetchLike = backendFetch,
-): Promise<void> {
+): Promise<SearchOutcome> {
   const form = new FormData();
   form.append('keyword', prefs.keyword);
   form.append('location', prefs.location);
@@ -90,6 +108,7 @@ export async function submitSearch(
     }
     throw new Error(reason);
   }
+  return searchOutcome(await response.json().catch(() => null));
 }
 
 /** Ask the backend to start the interviewer for one job in its own room. */

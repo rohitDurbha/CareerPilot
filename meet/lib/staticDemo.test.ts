@@ -7,7 +7,7 @@ const ANSWERS: RecordedAnswers = {
     status: 200,
     body: { count: 1, jobs: [{ jobId: 'mock-1', jobTitle: 'Data Analyst', resumeScore: 91 }] },
   },
-  'POST /trigger': { status: 200, body: { message: 'Job search finished' } },
+  'POST /trigger': { status: 200, body: { results: [{ status: 200, data: { mock: true } }] } },
   'GET /': { status: 200, body: 'CareerPilot backend' },
 };
 
@@ -73,7 +73,7 @@ describe('createDemoFetch', () => {
           'cv.pdf',
           demoFetch,
         ),
-      ).resolves.toBeUndefined();
+      ).resolves.toEqual({ mock: true, scores: [] });
     } finally {
       if (base === undefined) delete process.env.NEXT_PUBLIC_CAREERPILOT_API_URL;
       else process.env.NEXT_PUBLIC_CAREERPILOT_API_URL = base;

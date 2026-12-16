@@ -4,7 +4,7 @@ import Link from 'next/link';
 import * as React from 'react';
 import styles from '@/styles/CareerPilot.module.css';
 import { OpeningsList } from '@/lib/JobCards';
-import type { JobBoardsResponse } from '@/lib/jobs';
+import { searchMessage, type JobBoardsResponse } from '@/lib/jobs';
 import {
   dashboardHref,
   fetchOpenings,
@@ -13,6 +13,7 @@ import {
   submitSearch,
   type SearchPrefs,
 } from '@/lib/jobsClient';
+import { saveMatches, withScores } from '@/lib/savedMatches';
 
 type Openings =
   | { state: 'idle' }
@@ -51,28 +52,43 @@ export function SearchClient() {
     setBusy(true);
     setDone(false);
     setSearched(prefs);
-    setMessage({ text: 'Searching and scoring your matches…', ok: true });
+    setMessage({ text: 'Searching live openings and matching your resume…', ok: true });
 
     // Real postings from the public job boards, ranked by the skills the
     // resume names. The plain openings stand in when the match is not
     // available, as in the static copy, which has no backend to read the PDF.
     setOpenings({ state: 'loading' });
-    matchOpenings(prefs, resume, resume.name)
-      .catch(() => fetchOpenings(prefs.keyword, prefs.location))
-      .then((data) => setOpenings({ state: 'ready', data }))
-      .catch(() => setOpenings({ state: 'failed' }));
+    const matching = matchOpenings(prefs, resume, resume.name)
+      .then((data) => {
+        setOpenings({ state: 'ready', data });
+        return data.jobs || [];
+      })
+      .catch(async () => {
+        try {
+          const data = await fetchOpenings(prefs.keyword, prefs.location);
+          setOpenings({ state: 'ready', data });
+        } catch {
+          setOpenings({ state: 'failed' });
+        }
+        return null;
+      });
+    const scoring = submitSearch(prefs, resume, resume.name).then(
+      (outcome) => ({ outcome, reason: '' }),
+      (error) => ({
+        outcome: null,
+        reason: error instanceof Error ? error.message : 'The backend could not be reached.',
+      }),
+    );
 
-    try {
-      await submitSearch(prefs, resume, resume.name);
-      savePrefs(prefs, browserStorage());
-      setMessage({ text: 'Your matching jobs are saved and scored.', ok: true });
-      setDone(true);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'The backend could not be reached.';
-      setMessage({ text: `The search did not finish. ${reason}`, ok: false });
-    } finally {
-      setBusy(false);
-    }
+    const [matches, { outcome, reason }] = await Promise.all([matching, scoring]);
+    const storage = browserStorage();
+    // Only a search that read the resume replaces the matches on the dashboard.
+    const kept =
+      matches !== null && saveMatches(prefs, withScores(matches, outcome?.scores ?? []), storage);
+    if (kept || outcome) savePrefs(prefs, storage);
+    setDone(kept || outcome !== null);
+    setMessage(searchMessage({ matches: matches?.length ?? null, kept, outcome, reason }));
+    setBusy(false);
   };
 
   return (
@@ -107,7 +123,11 @@ export function SearchClient() {
             {busy ? 'Working…' : 'Get jobs'}
           </button>
           {done && searched && (
-            <Link className={`${styles.button} ${styles.secondary}`} href={dashboardHref(searched)}>
+            <Link
+              className={`${styles.button} ${styles.secondary}`}
+              href={dashboardHref(searched)}
+              data-search="dashboard"
+            >
               Go to dashboard
             </Link>
           )}

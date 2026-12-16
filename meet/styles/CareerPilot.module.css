@@ -193,6 +193,19 @@
   color: var(--cp-muted);
 }
 
+.muted a,
+.sampleNote a {
+  color: var(--cp-accent);
+}
+
+.sampleNote {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--cp-accent);
+  border-radius: 10px;
+  background: #0f1430;
+}
+
 .prefs {
   display: flex;
   flex-wrap: wrap;

@@ -78,13 +78,81 @@ def test_markers_the_check_relies_on_are_in_the_pages():
     assert 'id="keyword"' in search and 'id="resume"' in search
 
 
+class SearchPage(FakePage):
+    """Records the form a visitor fills in and then shows the dashboard."""
+
+    def __init__(self, shown, titles=()):
+        super().__init__("jobs", titles)
+        self.shown = shown
+        self.filled = {}
+        self.clicked = []
+
+    def fill(self, selector, value):
+        self.filled[selector] = value
+
+    def set_input_files(self, selector, upload):
+        self.filled[selector] = upload
+
+    def click(self, selector, timeout=None):
+        self.clicked.append(selector)
+
+    def get_attribute(self, selector, name):
+        return self.shown if name == "data-matches" else super().get_attribute(selector, name)
+
+
+def test_own_search_passes_when_the_dashboard_lists_its_openings():
+    page = SearchPage("own", ["Backend Engineer"])
+    assert browser_check.own_search_reaches_dashboard(page) == []
+    assert page.filled["#resume"]["buffer"].startswith(b"%PDF")
+    assert page.clicked == ["form button[type=submit]", "[data-search=dashboard]"]
+
+
+def test_own_search_fails_when_the_dashboard_still_shows_samples():
+    problems = browser_check.own_search_reaches_dashboard(SearchPage("samples", ["Data Analyst"]))
+    assert len(problems) == 1 and "'samples'" in problems[0]
+
+
+def test_own_search_fails_without_openings():
+    assert browser_check.own_search_reaches_dashboard(SearchPage("own")) != []
+
+
+@pytest.mark.parametrize(
+    "answer, mode",
+    [
+        ((200, '{"mode": "mock"}'), "mock"),
+        ((200, '{"mode": "live"}'), "live"),
+        ((200, "<html>"), None),
+        ((0, "timed out"), None),
+    ],
+)
+def test_backend_mode_is_read_from_health(answer, mode):
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return answer
+
+    assert browser_check.backend_mode("https://demo.example/api/", fetch) == mode
+    assert asked == ["https://demo.example/api/health"]
+
+
+def test_search_markers_are_in_the_pages():
+    dashboard = (ROOT / "meet" / "app" / "dashboard" / "DashboardClient.tsx").read_text(encoding="utf-8")
+    assert 'data-matches="own"' in dashboard and 'data-matches="samples"' in dashboard
+    search = (ROOT / "meet" / "app" / "jobs" / "SearchClient.tsx").read_text(encoding="utf-8")
+    assert 'data-search="dashboard"' in search
+
+
 def test_an_empty_room_address_is_refused():
     with pytest.raises(SystemExit):
         browser_check.main([""])
+    with pytest.raises(SystemExit):
+        browser_check.main(["https://room.example", "--backend", "/"])
 
 
 def test_deploy_runs_the_browser_check_on_the_room():
     workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
     assert "pip install playwright==1.63.0" in workflow
     assert 'browser_check.py "${{ steps.meet.outputs.url }}"' in workflow
+    assert '--backend "${{ steps.site.outputs.url }}/api"' in workflow
     assert workflow.index("live_check.py") < workflow.index("browser_check.py")

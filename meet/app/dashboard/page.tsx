@@ -16,7 +16,7 @@ export default function DashboardPage() {
         <DashboardClient />
       </main>
       <footer className={styles.footer}>
-        Jobs from public company job boards, scored with Groq.
+        Jobs from public company job boards.
       </footer>
     </div>
   );

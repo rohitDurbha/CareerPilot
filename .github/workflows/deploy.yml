@@ -128,4 +128,6 @@ jobs:
           pip install playwright==1.63.0
           python -m playwright install --with-deps chromium
       - name: Check the Next.js pages in a browser
-        run: python .github/scripts/browser_check.py "${{ steps.meet.outputs.url }}"
+        run: |
+          python .github/scripts/browser_check.py "${{ steps.meet.outputs.url }}" \
+            --backend "${{ steps.site.outputs.url }}/api"

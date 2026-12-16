@@ -34,6 +34,8 @@ export interface Job {
   scoreSummary?: unknown;
   /** Share of the job's named skills the resume names, from /match_openings. */
   skillMatch?: number | string | null;
+  /** True for the made up jobs the backend replays in mock mode. */
+  mock?: boolean;
 }
 
 export interface JobBoardsResponse {
@@ -141,6 +143,11 @@ export function jobDescription(job: Job): string {
   return String(job.jobDescription || job.job_description || 'Job description not available');
 }
 
+/** True when the list holds the sample jobs of mock mode, not real postings. */
+export function areSampleJobs(jobs: Job[]): boolean {
+  return jobs.some((job) => job?.mock === true);
+}
+
 /** Read the job list from a /latest_jobs answer, whatever shape it took. */
 export function jobsFromResponse(data: unknown): Job[] {
   if (Array.isArray(data)) return data as Job[];
@@ -192,6 +199,42 @@ export function resumeSkillsSummary(data: JobBoardsResponse): string {
     return 'We could not find any skills from our list in your resume, so each opening shows what it asks for.';
   }
   return `Your resume names ${skills.join(', ')}. Openings are ranked by how many of their listed skills you have.`;
+}
+
+/** What the search page says once a search ends. */
+export function searchMessage(search: {
+  /** Openings matched against the resume, or null when the match failed. */
+  matches: number | null;
+  /** Whether the browser stored them for the dashboard. */
+  kept: boolean;
+  /** What /trigger answered, or null when it failed. */
+  outcome: { mock: boolean } | null;
+  reason: string;
+}): { text: string; ok: boolean } {
+  const { matches, kept, outcome, reason } = search;
+  if (matches === null) {
+    if (!outcome) return { text: `The search did not finish. ${reason}`, ok: false };
+    return outcome.mock
+      ? {
+          text: 'Your resume could not be matched here, so the dashboard shows sample jobs.',
+          ok: true,
+        }
+      : { text: 'Your matching jobs are saved and scored.', ok: true };
+  }
+  if (matches === 0) {
+    return { text: 'No live openings fit this search. Try a broader role or location.', ok: true };
+  }
+  if (!kept) {
+    return {
+      text: 'Your matches are listed below. This browser blocks storage, so the dashboard cannot show them.',
+      ok: true,
+    };
+  }
+  const saved = `Your ${matches === 1 ? 'best match is' : `${matches} best matches are`} on your dashboard.`;
+  return {
+    text: outcome ? saved : `${saved} The detailed scoring did not finish. ${reason}`,
+    ok: true,
+  };
 }
 
 export function postedLabel(iso: string | undefined, now: number = Date.now()): string {

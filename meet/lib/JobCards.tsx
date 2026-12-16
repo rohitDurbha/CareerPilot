@@ -29,12 +29,16 @@ import {
 export function JobScore({ job }: { job: Job }) {
   const score = overallScore(job);
   const parts = breakdown(job);
+  // Without a resume score, the skill match from /match_openings stands in.
+  const match = score === null ? openingMatch(job) : null;
   const matched = skillList(job.matchedSkills);
   const missing = skillList(job.missingSkills);
   const summary = scoreSummary(job);
   return (
-    <div className={`${styles.score} ${styles[scoreClass(score)]}`}>
-      <div className={styles.scoreTotal}>{score === null ? 'Not scored' : `${score}%`}</div>
+    <div className={`${styles.score} ${styles[scoreClass(match ? match.score : score)]}`}>
+      <div className={styles.scoreTotal}>
+        {match ? skillMatchLabel(match) : score === null ? 'Not scored' : `${score}%`}
+      </div>
       {parts.length > 0 && (
         <ul className={styles.scoreParts}>
           {parts.map((part) => (
@@ -99,7 +103,9 @@ export function JobCard({
       <div>
         <h2 className={styles.jobTitle}>{jobTitle(job)}</h2>
         <p className={styles.jobMeta}>
-          {jobCompany(job)} · {jobLocation(job)}
+          {[jobCompany(job), jobLocation(job), postedLabel(job.publishedAt)]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
         <Description text={jobDescription(job)} />
         <div className={styles.actions}>

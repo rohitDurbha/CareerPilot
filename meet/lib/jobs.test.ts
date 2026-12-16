@@ -16,6 +16,8 @@ import {
   scoreClass,
   skillList,
   truncate,
+  areSampleJobs,
+  searchMessage,
 } from './jobs';
 
 describe('scores', () => {
@@ -147,5 +149,47 @@ describe('resume skill match on openings', () => {
       'Your resume names Python, SQL. Openings are ranked by how many of their listed skills you have.',
     );
     expect(resumeSkillsSummary({ resumeSkills: [] })).toMatch(/could not find any skills/);
+  });
+});
+
+describe('what a search tells the visitor', () => {
+  const live = { mock: false };
+  const mock = { mock: true };
+
+  it('counts the matches waiting on the dashboard', () => {
+    const search = { matches: 10, kept: true, outcome: mock, reason: '' };
+    expect(searchMessage(search).text).toBe('Your 10 best matches are on your dashboard.');
+    expect(searchMessage({ ...search, matches: 1 }).text).toContain('best match is');
+  });
+
+  it('says so when the dashboard has samples instead', () => {
+    const search = { matches: null, kept: false, outcome: mock, reason: '' };
+    expect(searchMessage(search).text).toContain('sample jobs');
+    expect(searchMessage({ ...search, outcome: live }).text).toContain('saved and scored');
+  });
+
+  it('keeps the matches when only the scoring failed', () => {
+    const search = { matches: 4, kept: true, outcome: null, reason: 'The backend answered 502' };
+    const message = searchMessage(search);
+    expect(message.ok).toBe(true);
+    expect(message.text).toContain('on your dashboard');
+    expect(message.text).toContain('502');
+  });
+
+  it('explains an empty search, blocked storage and a failed search', () => {
+    const search = { matches: 0, kept: true, outcome: mock, reason: '' };
+    expect(searchMessage(search).text).toContain('No live openings fit');
+    expect(searchMessage({ ...search, matches: 3, kept: false }).text).toContain('blocks storage');
+    const failed = { matches: null, kept: false, outcome: null, reason: 'Not a PDF' };
+    expect(searchMessage(failed)).toEqual({
+      text: 'The search did not finish. Not a PDF',
+      ok: false,
+    });
+  });
+
+  it('knows sample jobs from real ones', () => {
+    expect(areSampleJobs([{ jobId: 'mock-1001', mock: true }])).toBe(true);
+    expect(areSampleJobs([{ jobId: 'ashby-ramp-1' }])).toBe(false);
+    expect(areSampleJobs([])).toBe(false);
   });
 });

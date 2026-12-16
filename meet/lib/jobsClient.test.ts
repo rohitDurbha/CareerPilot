@@ -6,6 +6,7 @@ import {
   loadPrefs,
   matchOpenings,
   savePrefs,
+  searchOutcome,
   startInterviewAgents,
   submitSearch,
 } from './jobsClient';
@@ -109,6 +110,26 @@ describe('backend calls', () => {
       job_description: 'SQL work',
       room_name: 'interview-abc',
     });
+  });
+});
+
+describe('searchOutcome', () => {
+  const scores = [{ jobId: 'ashby-ramp-1', resumeScore: 74 }];
+
+  it('reads the Groq scores of a live search', () => {
+    const body = { results: [{ data: { source: 'job_boards' } }, { data: { scores } }] };
+    expect(searchOutcome(body)).toEqual({ mock: false, scores });
+  });
+
+  it('leaves out the sample scores of mock mode', () => {
+    const body = { results: [{ data: { mock: true } }, { data: { mock: true, scores } }] };
+    expect(searchOutcome(body)).toEqual({ mock: true, scores: [] });
+  });
+
+  it('copes with an answer of another shape', () => {
+    for (const body of [null, 'ok', { results: [null, { data: null }] }]) {
+      expect(searchOutcome(body)).toEqual({ mock: false, scores: [] });
+    }
   });
 });
 

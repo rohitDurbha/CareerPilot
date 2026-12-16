@@ -9,16 +9,31 @@ backend calls or a page wider than the screen.
 
     python .github/scripts/browser_check.py https://careerpilot-meet.vercel.app
 
-Every step is read only. The search form is never sent, because in live mode a
-search writes to MongoDB and spends Groq tokens.
+With ``--backend`` it also searches the way a visitor does. It uploads a small
+made up resume, follows the link to the dashboard and expects the openings from
+that search there instead of the samples. Those openings live only in the
+browser, so nothing is saved. The search is skipped when the backend is in live
+mode, where it would write to MongoDB and spend Groq tokens.
+
+    python .github/scripts/browser_check.py https://careerpilot-meet.vercel.app \\
+        --backend https://careerpilot-demo-plum.vercel.app/api
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import live_check  # noqa: E402
 
 VIEWPORTS = [("desktop", 1280, 900), ("phone", 390, 844)]
 WAIT_MS = 45_000
+# A search waits for five job boards, so it may take most of the function's 60s.
+SEARCH_WAIT_MS = 75_000
 
 
 def problems_on_page(page, url, check):
@@ -67,21 +82,72 @@ def search_form_ready(page):
     return [] if ".pdf" in accept else [f"the resume field accepts {accept!r}"]
 
 
+def own_search_reaches_dashboard(page):
+    """Search with a resume and expect those openings on the dashboard."""
+    page.wait_for_selector("#keyword", timeout=WAIT_MS)
+    page.fill("#keyword", "Software Engineer")
+    page.fill("#location", "San Francisco, CA")
+    page.set_input_files(
+        "#resume",
+        {
+            "name": "resume.pdf",
+            "mimeType": "application/pdf",
+            "buffer": live_check.resume_pdf(
+                "Sample Resume. Software engineer with Python, SQL, React, AWS and Docker."
+            ),
+        },
+    )
+    page.click("form button[type=submit]")
+    page.click("[data-search=dashboard]", timeout=SEARCH_WAIT_MS)
+    page.wait_for_selector("[data-matches]", timeout=WAIT_MS)
+    shown = page.get_attribute("[data-matches]", "data-matches")
+    if shown != "own":
+        return [f"after a search the dashboard shows {shown!r} jobs instead of the visitor's own"]
+    titles = page.locator("[data-dashboard=jobs] h2").all_inner_texts()
+    if not titles:
+        return ["the dashboard has none of the openings from the search"]
+    print(f"      dashboard lists {len(titles)} openings from the search, first {titles[0]!r}")
+    return []
+
+
+def backend_mode(backend, fetch=live_check.fetch):
+    """Return the mode /health reports, or None when it gives no clear answer."""
+    status, body = fetch(backend.rstrip("/") + "/health")
+    if status != 200:
+        return None
+    try:
+        return json.loads(body).get("mode")
+    except (ValueError, AttributeError):
+        return None
+
+
+SEARCH_CHECK = ("own search", "/jobs", own_search_reaches_dashboard)
+
 CHECKS = [
     ("dashboard", "/dashboard", dashboard_lists_jobs),
     ("search", "/jobs", search_form_ready),
 ]
 
 
-def run(room):
+def run(room, backend=None):
     from playwright.sync_api import sync_playwright
 
     room = room.rstrip("/")
     failed = []
+    checks = list(CHECKS)
+    if backend:
+        mode = backend_mode(backend)
+        if mode == "mock":
+            checks.append(SEARCH_CHECK)
+        elif mode == "live":
+            print("      search skipped, because the backend is in live mode")
+        else:
+            print(f"FAIL  backend mode         {backend} did not report its mode")
+            failed.append("backend mode")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for viewport, width, height in VIEWPORTS:
-            for name, path, check in CHECKS:
+            for name, path, check in checks:
                 page = browser.new_page(viewport={"width": width, "height": height})
                 problems = problems_on_page(page, room + path, check)
                 page.close()
@@ -98,9 +164,15 @@ def run(room):
 
 
 def main(argv):
-    if len(argv) != 1 or not argv[0].strip():
-        sys.exit("usage: browser_check.py https://room.example")
-    return 1 if run(argv[0].strip()) else 0
+    parser = argparse.ArgumentParser(description="Check the hosted pages in a browser")
+    parser.add_argument("room", help="address of the web app")
+    parser.add_argument("--backend", help="address of the backend, to also run a search")
+    args = parser.parse_args(argv)
+    if not args.room.strip():
+        parser.error("the room address is empty")
+    if args.backend is not None and not args.backend.strip("/ "):
+        parser.error("--backend is empty")
+    return 1 if run(args.room.strip(), args.backend) else 0
 
 
 if __name__ == "__main__":
