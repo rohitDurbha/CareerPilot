@@ -143,6 +143,32 @@ def test_trigger_saves_board_jobs_then_scores_them(monkeypatch, backend):
     assert list(collection.usage.values()) == [{"requests": 1, "tokens": 1100}]
 
 
+def test_live_search_scores_the_best_matches_rather_than_the_newest(monkeypatch, backend):
+    """Groq scores only a few jobs, so a good older match must come first."""
+    import json
+
+    import resume_scoring
+
+    newest = [
+        {"jobId": f"ashby-linear-{n}", "jobTitle": "Data Analyst", "location": "San Jose, CA",
+         "publishedAt": f"2026-11-{30 - n:02d}T10:00:00Z", "descriptionPlain": "Salesforce and SEO."}
+        for n in range(1, 8)
+    ]
+    best = {"jobId": "ashby-linear-9", "jobTitle": "Data Analyst", "location": "San Jose, CA",
+            "publishedAt": "2026-10-01T10:00:00Z", "descriptionPlain": "Python and SQL every day."}
+    calls = stub_groq(monkeypatch)
+    _, collection = stub_boards(monkeypatch, backend, {"jobs": newest + [best]})
+    assert post_trigger(backend).status_code == 200
+
+    sent = [json.loads(line)["jobId"] for call in calls
+            for line in call[1][1]["content"].splitlines() if line.startswith("{")]
+    assert sent[0] == "ashby-linear-9"
+    assert len(sent) == resume_scoring.JOBS_PER_SEARCH
+    # The match belongs to this resume, so it is not saved on the shared job.
+    saved = collection.operations[0]._doc["$set"]
+    assert saved["jobId"] == "ashby-linear-9" and "skillMatch" not in saved
+
+
 def test_trigger_no_longer_needs_the_job_search_webhook(monkeypatch, backend):
     stub_groq(monkeypatch)
     stub_boards(monkeypatch, backend, BOARD_JOBS)

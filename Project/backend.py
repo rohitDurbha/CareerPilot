@@ -223,25 +223,39 @@ def save_board_jobs(jobs, now=None):
     return result.upserted_count + result.modified_count
 
 
-async def search_jobs(keyword, location):
+def best_matches_first(resume_text, jobs):
+    """Order jobs by how many of their skills the resume names.
+
+    The job documents are left as they are, because MongoDB shares them
+    between searches and the skill match belongs to one resume.
+    """
+    ranked = skill_match.rank_openings(resume_text, jobs)["jobs"]
+    by_id = {job["jobId"]: job for job in jobs}
+    return [by_id[job["jobId"]] for job in ranked]
+
+
+async def search_jobs(keyword, location, resume_text=""):
     """Find jobs for /trigger and return a workflow style result and the jobs.
 
     Mock mode replays the sample job search. Live mode reads the public job
     boards in place of the old Apify LinkedIn search and saves the matches to
-    MongoDB, where score_resume scores them.
+    MongoDB. The jobs come back with the best skill matches first, in the same
+    order as /match_openings, because score_resume only scores the first few.
     """
     if settings.mock_mode:
         payload = {"keyword": [keyword], "location": location, "publishedAt": "r86400"}
         return await trigger_workflow(mock_workflows.JOB_SEARCH_URL, payload), []
     boards = job_boards.parse_boards(settings.job_boards)
     found = await asyncio.to_thread(
-        job_boards.search, boards, keyword, location, BOARD_JOBS_PER_SEARCH
+        job_boards.search, boards, keyword, location, job_boards.MAX_LIMIT
     )
     data = {"source": "job_boards", "found": found["total"], "boards": found["boards"]}
     if boards and not any(board["ok"] for board in found["boards"]):
         return {"status": 502, "data": data}, []
-    data["saved"] = await asyncio.to_thread(save_board_jobs, found["jobs"])
-    return {"status": 200, "data": data}, found["jobs"]
+    ranked = await asyncio.to_thread(best_matches_first, resume_text, found["jobs"])
+    jobs = ranked[:BOARD_JOBS_PER_SEARCH]
+    data["saved"] = await asyncio.to_thread(save_board_jobs, jobs)
+    return {"status": 200, "data": data}, jobs
 
 
 def save_scores(scores):
@@ -467,7 +481,7 @@ def trigger():
             return jsonify({"error": "Resume seems empty or could not be read."}), 400
 
         async def run_workflows_sequentially():
-            result1, jobs = await search_jobs(keyword, location)
+            result1, jobs = await search_jobs(keyword, location, resume_text)
             if result1["status"] != 200:
                 return {"message": "Job search workflow failed", "results": [result1]}
 
