@@ -155,9 +155,10 @@ def load_settings(env_file=None):
 
 
 # Services the real (not mock) backend needs, with the variable that sets each.
+# The Activepieces webhook is not one of them, because only /upload_resume posts
+# to it and no page calls that route.
 SERVICES = (
     ("mongodb", "MONGO_URI"),
-    ("job_search_webhook", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK"),
     ("resume_scoring", "GROQ_API_KEY"),
 )
 
@@ -171,7 +172,6 @@ def service_status(settings):
     """
     configured = {
         "mongodb": settings.mongo_uri != DEFAULT_MONGO_URI,
-        "job_search_webhook": bool(settings.job_search_webhook),
         "resume_scoring": bool(settings.groq_api_key),
     }
     needed = not settings.mock_mode

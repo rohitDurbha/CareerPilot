@@ -1,22 +1,23 @@
 # Source this file to fill the bash array backend_flags with the vercel deploy
 # flags for the CareerPilot backend.
 #
-# The backend runs in live mode only when MONGO_URI, the Activepieces job
-# search webhook and GROQ_API_KEY (which scores resumes) are set. Otherwise it
-# stays in mock mode with the sample jobs, so a half configured deploy never
-# shows a broken site. Each value goes in
-# its own array element, so passwords with spaces or symbols stay intact.
+# The backend runs in live mode only when MONGO_URI (which keeps the jobs) and
+# GROQ_API_KEY (which scores resumes) are set. Otherwise it stays in mock mode
+# with the sample jobs, so a half configured deploy never shows a broken site.
+# The Activepieces webhook is passed on when it is set, but only /upload_resume
+# uses it and no page calls that route. Each value goes in its own array
+# element, so passwords with spaces or symbols stay intact.
 
 backend_flags=()
 backend_mode=live
-for name in MONGO_URI ACTIVEPIECES_JOB_SEARCH_WEBHOOK GROQ_API_KEY; do
+for name in MONGO_URI GROQ_API_KEY; do
   if [ -n "${!name:-}" ]; then
     backend_flags+=(--env "$name=${!name}")
   else
     backend_mode=mock
   fi
 done
-for name in MONGO_DB MONGO_COLLECTION; do
+for name in MONGO_DB MONGO_COLLECTION ACTIVEPIECES_JOB_SEARCH_WEBHOOK; do
   if [ -n "${!name:-}" ]; then
     backend_flags+=(--env "$name=${!name}")
   fi

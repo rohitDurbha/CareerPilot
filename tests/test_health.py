@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from conftest import GROQ_KEY, SEARCH_URL, _fresh_backend
+from conftest import GROQ_KEY, _fresh_backend
 
 import config
 
@@ -24,7 +24,6 @@ def test_health_in_mock_mode_is_ready_without_any_service(mock_backend, monkeypa
     assert body["ready"] is True
     assert body["services"] == {
         "mongodb": {"configured": False, "needed": False},
-        "job_search_webhook": {"configured": False, "needed": False},
         "resume_scoring": {"configured": False, "needed": False},
     }
     assert body["missing"] == []
@@ -43,16 +42,14 @@ def test_health_lists_what_live_mode_still_needs(monkeypatch, tmp_path):
     _, body = _health(backend)
     assert body["mode"] == "live"
     assert body["ready"] is False
-    assert body["missing"] == [
-        "MONGO_URI",
-        "ACTIVEPIECES_JOB_SEARCH_WEBHOOK",
-        "GROQ_API_KEY",
-    ]
+    # /trigger searches the public job boards, so the webhook is not on the list.
+    assert body["missing"] == ["MONGO_URI", "GROQ_API_KEY"]
     assert body["services"]["mongodb"] == {"configured": False, "needed": True}
 
 
 def test_health_is_ready_when_every_service_is_set(backend, monkeypatch, tmp_path):
     monkeypatch.setenv("MONGO_URI", ATLAS)
+    monkeypatch.delenv("ACTIVEPIECES_JOB_SEARCH_WEBHOOK")
     backend = _fresh_backend(monkeypatch)
     text, body = _health(backend)
     assert body["mode"] == "live"
@@ -60,7 +57,7 @@ def test_health_is_ready_when_every_service_is_set(backend, monkeypatch, tmp_pat
     assert body["missing"] == []
     assert all(s == {"configured": True, "needed": True} for s in body["services"].values())
     # Only yes or no answers leave the server, never a password or webhook address.
-    for secret in ("hunter2", "cs156", "mongodb.net", SEARCH_URL, GROQ_KEY, "gsk_", "example.test"):
+    for secret in ("hunter2", "cs156", "mongodb.net", GROQ_KEY, "gsk_", "example.test"):
         assert secret not in text
 
 

@@ -178,7 +178,6 @@ def _backend_flags(env):
 
 LIVE_SECRETS = {
     "MONGO_URI": "mongodb+srv://u:p a$s@cluster.example.net/?w=majority",
-    "ACTIVEPIECES_JOB_SEARCH_WEBHOOK": "https://cloud.activepieces.com/api/v1/webhooks/a",
     "GROQ_API_KEY": "gsk_example key=with symbols",
 }
 
@@ -195,23 +194,30 @@ def test_backend_stays_in_mock_mode_when_one_secret_is_missing():
     assert flags[-2:] == ["--env", "CAREERPILOT_MOCK=1"]
 
 
-def test_backend_goes_live_with_all_three_secrets_kept_intact():
+def test_backend_goes_live_with_both_secrets_kept_intact():
     mode, flags = _backend_flags({**LIVE_SECRETS, "MONGO_DB": "careers"})
     assert mode == "live"
     assert flags == [
         "--env", "MONGO_URI=" + LIVE_SECRETS["MONGO_URI"],
-        "--env", "ACTIVEPIECES_JOB_SEARCH_WEBHOOK=" + LIVE_SECRETS["ACTIVEPIECES_JOB_SEARCH_WEBHOOK"],
         "--env", "GROQ_API_KEY=" + LIVE_SECRETS["GROQ_API_KEY"],
         "--env", "MONGO_DB=careers",
         "--env", "CAREERPILOT_MOCK=0",
     ]
 
 
+def test_the_optional_webhook_is_passed_on_but_never_decides_the_mode():
+    webhook = "https://cloud.activepieces.com/api/v1/webhooks/a"
+    mode, flags = _backend_flags({**LIVE_SECRETS, "ACTIVEPIECES_JOB_SEARCH_WEBHOOK": webhook})
+    assert mode == "live"
+    assert "ACTIVEPIECES_JOB_SEARCH_WEBHOOK=" + webhook in flags
+    assert _backend_flags({"ACTIVEPIECES_JOB_SEARCH_WEBHOOK": webhook})[0] == "mock"
+
+
 def test_deploy_passes_the_backend_secrets_through_the_shared_flags():
     workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
     assert workflow.count("source .github/scripts/backend_flags.sh") == 2
     assert "CAREERPILOT_MOCK=1" not in workflow
-    for name in LIVE_SECRETS:
+    for name in (*LIVE_SECRETS, "ACTIVEPIECES_JOB_SEARCH_WEBHOOK"):
         assert f"{name}: ${{{{ secrets.{name} }}}}" in workflow
 
 

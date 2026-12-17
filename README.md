@@ -54,7 +54,7 @@ npm install
 npm run dev                                 # http://localhost:3000/jobs
 ```
 
-For live mode, copy `Project/.env.example` to `Project/.env` and fill in MongoDB, the Activepieces webhook and a Groq key, then start the backend without `CAREERPILOT_MOCK`. The interviewer has its own `.env.example` and setup notes in `interview_agent/README.md`, and it needs a LiveKit server, either local through Docker or LiveKit Cloud.
+For live mode, copy `Project/.env.example` to `Project/.env` and fill in MongoDB and a Groq key, then start the backend without `CAREERPILOT_MOCK`. The interviewer has its own `.env.example` and setup notes in `interview_agent/README.md`, and it needs a LiveKit server, either local through Docker or LiveKit Cloud.
 
 Hosts run the backend with gunicorn, which reads `Project/gunicorn.conf.py` and listens on `PORT`. It keeps one worker with a few threads, because the interviewer processes are tracked inside that worker.
 
@@ -67,7 +67,7 @@ Every setting is read from the environment, and the three `.env.example` files d
 | `CAREERPILOT_MOCK` | backend | Set to `1` to replay the sample data instead of calling any service |
 | `MONGO_URI` | backend | MongoDB connection string, and a free Atlas M0 cluster is enough |
 | `MONGO_DB`, `MONGO_COLLECTION` | backend | Optional names, defaulting to `scrapped_jobs` and `Careerpilot` |
-| `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | backend | Webhook that `/upload_resume` posts to |
+| `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` | backend | Optional webhook that `/upload_resume` posts to. No page uses it |
 | `GROQ_API_KEY` | backend, interviewer | Groq key for resume scoring and the interview |
 | `CAREERPILOT_JOB_BOARDS` | backend | Boards to search, written as `kind:slug=Name` pairs separated by commas |
 | `CAREERPILOT_ALLOWED_ORIGINS` | backend | Frontend addresses allowed to call the backend from a browser |
@@ -75,7 +75,7 @@ Every setting is read from the environment, and the three `.env.example` files d
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | web app, backend, interviewer | LiveKit server settings, read only on the server. The backend uses them to dispatch the interviewer |
 | `NEXT_PUBLIC_CAREERPILOT_API_URL` | web app | Address of the backend, safe to expose to the browser |
 
-The backend only leaves mock mode on the host when `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` and `GROQ_API_KEY` are all set, so a half finished setup keeps showing sample jobs instead of a broken page. `GET /health` lists whichever of them are still missing. The LiveKit key and secret must never get a `NEXT_PUBLIC_` prefix, because Next.js copies those variables into the code that ships to the browser.
+The backend only leaves mock mode on the host when `MONGO_URI` and `GROQ_API_KEY` are both set, so a half finished setup keeps showing sample jobs instead of a broken page. `GET /health` lists whichever of them is still missing. The LiveKit key and secret must never get a `NEXT_PUBLIC_` prefix, because Next.js copies those variables into the code that ships to the browser.
 
 ## Free tier models and limits
 
@@ -118,7 +118,7 @@ npx tsc --noEmit && npm test && npm run build
 
 `.github/workflows/deploy.yml` publishes on every push to `main`. It runs the tests, deploys the backend and two small redirect pages to the `careerpilot-demo` Vercel project, deploys `meet` to `careerpilot-meet`, then republishes the first project so it points at the room. It finishes with `.github/scripts/live_check.py`, which asks every hosted page and API for a real answer, and `.github/scripts/browser_check.py`, which opens the search page and dashboard in headless Chromium at desktop and phone width. In mock mode the browser check also uploads a small made up resume, searches, and expects those openings on the dashboard. A deploy only counts as working when both pass.
 
-The repository secrets it reads are `VERCEL_TOKEN`, `MONGO_URI`, `ACTIVEPIECES_JOB_SEARCH_WEBHOOK`, `GROQ_API_KEY`, and optionally the three LiveKit values, which go to both the room and the backend. Without LiveKit the room still loads, and joining explains what is missing. CI also builds the interviewer worker image and checks it registers as `careerpilot-interviewer`.
+The repository secrets it reads are `VERCEL_TOKEN`, `MONGO_URI` and `GROQ_API_KEY`, and optionally `ACTIVEPIECES_JOB_SEARCH_WEBHOOK` and the three LiveKit values, which go to both the room and the backend. Without LiveKit the room still loads, and joining explains what is missing. CI also builds the interviewer worker image and checks it registers as `careerpilot-interviewer`.
 
 `.github/workflows/pages.yml` builds a static copy of the same pages for GitHub Pages, answering the backend calls from a recording of the mock backend. It needs no secret and publishes to the `gh-pages` branch. GitHub Pages has to be switched on once in the repository settings before https://rohitdurbha.github.io/CareerPilot/ serves it, and until then the run ends with a warning instead of failing.
 
