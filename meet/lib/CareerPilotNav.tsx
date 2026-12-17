@@ -11,19 +11,9 @@ const LINKS: { section: CareerPilotSection; href: string; label: string }[] = [
 ];
 
 /** The header shared by the search page, the dashboard and the interview room. */
-export function CareerPilotNav({
-  current,
-  inset = false,
-}: {
-  current?: CareerPilotSection;
-  /** Add the side gutter on pages that do not have one, like the room home. */
-  inset?: boolean;
-}) {
+export function CareerPilotNav({ current }: { current?: CareerPilotSection }) {
   return (
-    <nav
-      className={inset ? `${styles.nav} ${styles.roomNav}` : styles.nav}
-      aria-label="CareerPilot"
-    >
+    <nav className={styles.nav} aria-label="CareerPilot">
       <Link className={styles.brand} href="/jobs">
         CareerPilot
       </Link>

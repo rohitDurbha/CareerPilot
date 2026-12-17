@@ -37,10 +37,6 @@
   padding: 18px 0;
 }
 
-.roomNav {
-  padding-inline: 16px;
-}
-
 .brand {
   font-weight: 700;
   font-size: 1.1rem;
@@ -514,4 +510,12 @@ a.openingTitle:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.5;
+}
+
+.roomCard {
+  margin-top: 16px;
+}
+
+.footer a {
+  color: inherit;
 }

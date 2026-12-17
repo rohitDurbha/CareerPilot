@@ -192,7 +192,7 @@ def health_ok(body):
 
 
 MEET_CHECKS = [
-    ("room home", "/", lambda s, b: s == 200),
+    ("room home", "/", lambda s, b: s == 200 and "Mock interviews" in b),
     ("room health", "/api/health", lambda s, b: s == 200 and health_ok(b)),
     ("interview room", "/rooms/test-room", lambda s, b: s == 200),
     # The Next.js search page and dashboard, which call the backend from the room's address.

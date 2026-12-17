@@ -84,7 +84,7 @@ def _site_answers(meet_url=MEET):
         ),
         SITE + live_check.ROLE_IN_SHORT: (200, '{"count": 1, "total": 230, "jobs": [{"jobTitle": "Software Engineer"}]}'),
         SITE + live_check.REMOTE_OPENINGS: (200, '{"count": 1, "jobs": [{"location": "Remote (US)"}]}'),
-        MEET + "/": (200, "<html>"),
+        MEET + "/": (200, "<h1>Mock interviews</h1>"),
         MEET + "/api/health": (200, '{"ok": true, "livekitConfigured": false}'),
         MEET + "/rooms/test-room": (200, "<html>"),
         MEET + "/jobs": (200, '<input id="keyword" name="keyword"/>'),

@@ -1,15 +1,21 @@
-'use client';
-import React from 'react';
-import styles from '../../styles/Home.module.css'; // <-- Correct relative path
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import styles from '@/styles/CareerPilot.module.css';
+import { CareerPilotNav } from '@/lib/CareerPilotNav';
+
+export const metadata: Metadata = { title: 'CareerPilot interview finished' };
 
 export default function LeftPage() {
   return (
-    <main className={styles.main}>
-      <div className={styles.tabContent}>
-        <h1>Thank you for joining!</h1>
-        <p>We appreciate your participation in the meeting.</p>
-        <p>You can now safely close this tab or return to the home page.</p>
-      </div>
-    </main>
+    <div className={styles.page}>
+      <CareerPilotNav />
+      <main className={`${styles.content} ${styles.practice}`}>
+        <h1 className={styles.title}>Your interview has ended</h1>
+        <p className={styles.subtitle}>
+          Go back to your <Link href="/dashboard">dashboard</Link> for another job, or{' '}
+          <Link href="/practice">practice more questions</Link> in your browser.
+        </p>
+      </main>
+    </div>
   );
 }
