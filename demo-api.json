@@ -18,10 +18,6 @@
       "mode": "mock",
       "ready": true,
       "services": {
-        "job_search_webhook": {
-          "configured": false,
-          "needed": false
-        },
         "mongodb": {
           "configured": false,
           "needed": false
@@ -305,7 +301,7 @@
         "job_description": "Sample",
         "job_title": "Data Analyst"
       },
-      "room_name": "interview-6c80c05fd0",
+      "room_name": "interview-ef9a08f012",
       "status": "started"
     }
   },
@@ -313,7 +309,7 @@
     "status": 200,
     "body": {
       "details": {
-        "interview-6c80c05fd0": "terminated"
+        "interview-ef9a08f012": "terminated"
       },
       "message": "All scripts handled and logs uploaded",
       "status": "completed"
