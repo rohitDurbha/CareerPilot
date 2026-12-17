@@ -143,6 +143,59 @@ def test_search_markers_are_in_the_pages():
     assert 'data-search="dashboard"' in search
 
 
+class PracticePage:
+    """A practice round that asks ``questions`` questions about ``title``."""
+
+    def __init__(self, questions=6, title="Data Analyst", trained="Data Analyst"):
+        self.left = questions
+        self.title = title
+        self.trained = trained
+        self.answers = []
+
+    def wait_for_selector(self, selector, timeout):
+        return True
+
+    def fill(self, selector, value):
+        self.answers.append(value)
+
+    def click(self, selector, timeout=None):
+        if selector == "[data-practice-next]":
+            self.left -= 1
+
+    def locator(self, selector):
+        texts = {
+            "#question": [f"What makes you a fit for the {self.trained} role?"],
+            "[data-dashboard=jobs] h2": [self.title],
+        }.get(selector, [])
+        located = FakeLocator(texts)
+        located.count = lambda: 1 if self.left > 0 else 0
+        return located
+
+
+def test_practice_answers_every_question():
+    page = PracticePage()
+    assert browser_check.answer_every_question(page) == []
+    assert len(page.answers) == 6
+
+
+def test_practice_fails_when_questions_go_missing_or_never_end():
+    assert "asked 4 questions" in browser_check.answer_every_question(PracticePage(4))[0]
+    assert browser_check.answer_every_question(PracticePage(99)) == ["the practice round never ended"]
+
+
+def test_train_must_ask_about_the_job_it_was_pressed_on():
+    assert browser_check.train_opens_practice(PracticePage()) == []
+    assert "Train on" in browser_check.train_opens_practice(PracticePage(trained="Nurse"))[0]
+
+
+def test_practice_markers_are_in_the_page():
+    page = (ROOT / "meet" / "app" / "practice" / "PracticeClient.tsx").read_text(encoding="utf-8")
+    for marker in ("setup", "question", "summary"):
+        assert f'data-practice="{marker}"' in page
+    for marker in ("data-practice-check", "data-practice-next", "data-practice-feedback"):
+        assert marker in page
+
+
 def test_an_empty_room_address_is_refused():
     with pytest.raises(SystemExit):
         browser_check.main([""])

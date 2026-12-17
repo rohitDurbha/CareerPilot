@@ -145,6 +145,7 @@ def _static_answers(recordings):
         PAGES + "/": (200, "<p>This is the static demo of CareerPilot, so the live room</p>"),
         PAGES + "/jobs/": (200, "<h1>Tell us what you are looking for</h1>"),
         PAGES + "/dashboard/": (200, "<h1>Your job matches</h1>"),
+        PAGES + "/practice/": (200, "<h1>Interview practice</h1>"),
         PAGES + "/demo-api.json": (200, recordings),
         PAGES + "/rooms/test-room/": (200, "<h1>Mock interview room</h1>"),
     }

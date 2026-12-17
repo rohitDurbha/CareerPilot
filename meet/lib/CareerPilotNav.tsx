@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import styles from '@/styles/CareerPilot.module.css';
 
-export type CareerPilotSection = 'jobs' | 'dashboard' | 'room';
+export type CareerPilotSection = 'jobs' | 'dashboard' | 'practice' | 'room';
 
 const LINKS: { section: CareerPilotSection; href: string; label: string }[] = [
   { section: 'jobs', href: '/jobs', label: 'Search jobs' },
   { section: 'dashboard', href: '/dashboard', label: 'Dashboard' },
+  { section: 'practice', href: '/practice', label: 'Practice' },
   { section: 'room', href: '/', label: 'Interview room' },
 ];
 

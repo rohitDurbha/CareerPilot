@@ -23,7 +23,8 @@ export function StaticDemoNotice({ current }: { current?: CareerPilotSection }) 
           </p>
           <p className={styles.muted}>
             The <Link href="/jobs">job search</Link> and the{' '}
-            <Link href="/dashboard">dashboard</Link> work here with three sample jobs.
+            <Link href="/dashboard">dashboard</Link> work here with three sample jobs, and you can{' '}
+            <Link href="/practice">practice an interview</Link> in your browser.
           </p>
         </div>
       </main>

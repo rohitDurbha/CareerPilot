@@ -4,16 +4,18 @@ live_check.py only reads the HTML, so it cannot see the dashboard's call from
 the room's address to the backend, which needs the backend's CORS setting and
 the backend address built into the room. This script loads the dashboard and
 the search page in headless Chromium at desktop and phone width, waits for the
-dashboard to list jobs from the backend, and fails on page errors, failed
-backend calls or a page wider than the screen.
+dashboard to list jobs from the backend, answers one round of interview
+practice, and fails on page errors, failed backend calls or a page wider than
+the screen.
 
     python .github/scripts/browser_check.py https://careerpilot-meet.vercel.app
 
 With ``--backend`` it also searches the way a visitor does. It uploads a small
 made up resume, follows the link to the dashboard and expects the openings from
 that search there instead of the samples. Those openings live only in the
-browser, so nothing is saved. The search is skipped when the backend is in live
-mode, where it would write to MongoDB and spend Groq tokens.
+browser, so nothing is saved. It then presses Train on a sample job and answers
+the practice questions. Both are skipped when the backend is in live mode, where
+they would write to MongoDB, spend Groq tokens and use up an interview.
 
     python .github/scripts/browser_check.py https://careerpilot-meet.vercel.app \\
         --backend https://careerpilot-demo-plum.vercel.app/api
@@ -121,11 +123,62 @@ def backend_mode(backend, fetch=live_check.fetch):
         return None
 
 
+# Made up, and written to pass every check the practice page runs on it.
+PRACTICE_ANSWER = (
+    "When our nightly reports kept failing I rebuilt the loader in Python so it could pick up where it "
+    "stopped. I started by reading a month of logs, then split the job into small steps and wrote tests "
+    "for each one. The team reviewed it and we shipped it in two weeks. As a result the reports have been "
+    "on time since March, and I would start the same way at the next place."
+)
+
+
+def answer_every_question(page):
+    """Answer each practice question and expect feedback on it and a summary."""
+    page.wait_for_selector("[data-practice=question]", timeout=WAIT_MS)
+    first = page.locator("#question").all_inner_texts()[0]
+    count = 0
+    while page.locator("[data-practice=question]").count():
+        if count == 10:
+            return ["the practice round never ended"]
+        page.fill("[data-practice=question] textarea", PRACTICE_ANSWER)
+        page.click("[data-practice-check]", timeout=WAIT_MS)
+        page.wait_for_selector("[data-practice-feedback] li", timeout=WAIT_MS)
+        page.click("[data-practice-next]", timeout=WAIT_MS)
+        count += 1
+    page.wait_for_selector("[data-practice=summary]", timeout=WAIT_MS)
+    print(f"      practiced {count} questions, first {first!r}")
+    return [] if count == 6 else [f"the practice round asked {count} questions instead of 6"]
+
+
+def practice_by_role(page):
+    """Practice for a typed role, which never calls the backend."""
+    page.wait_for_selector("[data-practice=setup]", timeout=WAIT_MS)
+    page.fill("#role", "Software Engineer")
+    page.fill("#skills", "Python, SQL")
+    page.click("form button[type=submit]")
+    return answer_every_question(page)
+
+
+def train_opens_practice(page):
+    """In mock mode Train has no interviewer to offer, so it opens the practice page."""
+    page.wait_for_selector("[data-dashboard=jobs]", timeout=WAIT_MS)
+    title = page.locator("[data-dashboard=jobs] h2").all_inner_texts()[0]
+    page.click("[data-dashboard=jobs] li button:text-is('Train')", timeout=WAIT_MS)
+    page.wait_for_selector("[data-practice=question]", timeout=WAIT_MS)
+    question = page.locator("#question").all_inner_texts()[0]
+    if title not in question:
+        return [f"Train on {title!r} asked {question!r}"]
+    return answer_every_question(page)
+
+
 SEARCH_CHECK = ("own search", "/jobs", own_search_reaches_dashboard)
+# Only for mock mode, because in live mode Train uses up one of the day's interviews.
+TRAIN_CHECK = ("train", "/dashboard", train_opens_practice)
 
 CHECKS = [
     ("dashboard", "/dashboard", dashboard_lists_jobs),
     ("search", "/jobs", search_form_ready),
+    ("practice", "/practice", practice_by_role),
 ]
 
 
@@ -138,9 +191,9 @@ def run(room, backend=None):
     if backend:
         mode = backend_mode(backend)
         if mode == "mock":
-            checks.append(SEARCH_CHECK)
+            checks += [SEARCH_CHECK, TRAIN_CHECK]
         elif mode == "live":
-            print("      search skipped, because the backend is in live mode")
+            print("      search and Train skipped, because the backend is in live mode")
         else:
             print(f"FAIL  backend mode         {backend} did not report its mode")
             failed.append("backend mode")

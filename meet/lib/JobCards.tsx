@@ -120,7 +120,7 @@ export function JobCard({
             onClick={() => onTrain(job)}
             disabled={training}
           >
-            {training ? 'Opening room…' : 'Train'}
+            {training ? 'Opening…' : 'Train'}
           </button>
         </div>
       </div>

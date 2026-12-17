@@ -26,6 +26,7 @@ import {
   TrackPublishDefaults,
   VideoCaptureOptions,
 } from 'livekit-client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSetupE2EE } from '@/lib/useSetupE2EE';
 import { useLowCPUOptimizer } from '@/lib/usePerfomanceOptimiser';
@@ -88,7 +89,8 @@ export function PageClientImpl(props: {
           <InterviewerAvatar caption="Your interviewer will speak once you join" />
           {joinError && (
             <p role="alert" style={{ maxWidth: '32rem', textAlign: 'center', color: '#ffb4b4' }}>
-              Could not join the interview room. {joinError}
+              Could not join the interview room. {joinError}{' '}
+              <Link href="/practice">Practice in your browser instead</Link>
             </p>
           )}
           <PreJoin

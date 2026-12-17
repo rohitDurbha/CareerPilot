@@ -198,6 +198,7 @@ MEET_CHECKS = [
     # The Next.js search page and dashboard, which call the backend from the room's address.
     ("room search", "/jobs", lambda s, b: s == 200 and 'id="keyword"' in b),
     ("room dashboard", "/dashboard", lambda s, b: s == 200 and "Your job matches" in b),
+    ("room practice", "/practice", lambda s, b: s == 200 and "Interview practice" in b),
     # A glTF binary file starts with the bytes "glTF".
     ("room avatar", "/avatars/interviewer.glb", lambda s, b: s == 200 and b.startswith("glTF")),
 ]
@@ -209,6 +210,7 @@ STATIC_CHECKS = [
     ("home page", "/", lambda s, b: s == 200 and "static demo of CareerPilot" in b),
     ("search page", "/jobs/", lambda s, b: s == 200 and "Tell us what you are looking for" in b),
     ("dashboard page", "/dashboard/", lambda s, b: s == 200 and "Your job matches" in b),
+    ("practice page", "/practice/", lambda s, b: s == 200 and "Interview practice" in b),
     (
         "recorded backend",
         "/demo-api.json",

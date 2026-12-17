@@ -102,7 +102,8 @@ describe('backend calls', () => {
 
   it('starts the interviewer with the job title, description and room', async () => {
     const fetchImpl = vi.fn((_url: string, _init?: RequestInit) => answer({ status: 'started' }));
-    await startInterviewAgents('Analyst', 'SQL work', 'interview-abc', fetchImpl);
+    const started = await startInterviewAgents('Analyst', 'SQL work', 'interview-abc', fetchImpl);
+    expect(started).toBe(true);
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toMatch(/\/run_agents$/);
     expect(JSON.parse(String(init?.body))).toEqual({
@@ -110,6 +111,11 @@ describe('backend calls', () => {
       job_description: 'SQL work',
       room_name: 'interview-abc',
     });
+  });
+
+  it('says when mock mode only pretended to start the interviewer', async () => {
+    const fetchImpl = vi.fn(() => answer({ status: 'started', mock: true }));
+    expect(await startInterviewAgents('Analyst', '', 'interview-abc', fetchImpl)).toBe(false);
   });
 });
 

@@ -111,19 +111,25 @@ export async function submitSearch(
   return searchOutcome(await response.json().catch(() => null));
 }
 
-/** Ask the backend to start the interviewer for one job in its own room. */
+/**
+ * Ask the backend to start the interviewer for one job in its own room.
+ *
+ * Returns false when the backend is in mock mode and only pretended to, so no
+ * interviewer is coming to the room.
+ */
 export async function startInterviewAgents(
   title: string,
   description: string,
   roomName: string,
   fetchImpl: FetchLike = backendFetch,
-): Promise<void> {
+): Promise<boolean> {
   const response = await fetchImpl(careerpilotApiUrl('/run_agents'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ job_title: title, job_description: description, room_name: roomName }),
   });
-  await readJson(response);
+  const body = (await readJson(response)) as { mock?: unknown } | null;
+  return body?.mock !== true;
 }
 
 /** Saved search preferences. Storage can be missing or blocked, so every call is guarded. */

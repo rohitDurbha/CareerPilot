@@ -89,6 +89,7 @@ def _site_answers(meet_url=MEET):
         MEET + "/rooms/test-room": (200, "<html>"),
         MEET + "/jobs": (200, '<input id="keyword" name="keyword"/>'),
         MEET + "/dashboard": (200, "<h1>Your job matches</h1>"),
+        MEET + "/practice": (200, "<h1>Interview practice</h1>"),
         MEET + "/avatars/interviewer.glb": (200, "glTF\x02\x00\x00\x00"),
     })
 

@@ -14,7 +14,16 @@ import {
   startInterviewAgents,
   type SearchPrefs,
 } from '@/lib/jobsClient';
+import { practiceJobFrom, savePracticeJob } from '@/lib/practice';
 import { clearMatches, loadMatches, type SavedMatches } from '@/lib/savedMatches';
+
+function sessionJobs(): Storage | undefined {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 function browserStorage(): Storage | undefined {
   try {
@@ -65,13 +74,19 @@ export function DashboardClient() {
     setTraining(job);
     // A room of its own, so this interview never meets another visitor's.
     const room = interviewRoomFor();
+    let interviewer = false;
     try {
-      await startInterviewAgents(jobTitle(job), jobDescription(job), room);
+      interviewer = await startInterviewAgents(jobTitle(job), jobDescription(job), room);
     } catch (error) {
-      // The room still opens, and it explains anything missing when you join.
       console.error('Could not start the interviewer', error);
     }
-    router.push(`/rooms/${room}`);
+    if (interviewer) {
+      router.push(`/rooms/${room}`);
+      return;
+    }
+    // Nobody would be in the room, so practice for the same job in the browser.
+    const saved = savePracticeJob(practiceJobFrom(job), sessionJobs());
+    router.push(saved ? '/practice' : `/practice?role=${encodeURIComponent(jobTitle(job))}`);
   };
 
   // Without a search of their own, a visitor sees what others last found.
