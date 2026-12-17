@@ -430,7 +430,10 @@ a.openingTitle:hover {
   color: #c9d3ff;
 }
 
-.footer {
+/* The room's globals.css gives every footer a black bar, which .page overrides. */
+.page .footer {
+  background: none;
+  border: 0;
   max-width: 1100px;
   margin: 30px auto 0;
   color: #8fa2ff;
