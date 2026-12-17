@@ -301,7 +301,7 @@
         "job_description": "Sample",
         "job_title": "Data Analyst"
       },
-      "room_name": "interview-ef9a08f012",
+      "room_name": "interview-8fdc477d31",
       "status": "started"
     }
   },
@@ -309,7 +309,7 @@
     "status": 200,
     "body": {
       "details": {
-        "interview-ef9a08f012": "terminated"
+        "interview-8fdc477d31": "terminated"
       },
       "message": "All scripts handled and logs uploaded",
       "status": "completed"
