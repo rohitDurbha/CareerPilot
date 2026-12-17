@@ -22,6 +22,9 @@ export function CareerPilotNav({ current }: { current?: CareerPilotSection }) {
           key={link.section}
           className={styles.navLink}
           href={link.href}
+          // The room's page is rendered for each request, so fetching it ahead on
+          // every page view would run a server function nobody asked for.
+          prefetch={link.section === 'room' ? false : undefined}
           aria-current={current === link.section ? 'page' : undefined}
         >
           {link.label}
