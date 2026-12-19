@@ -209,3 +209,65 @@ def test_deploy_runs_the_browser_check_on_the_room():
     assert 'browser_check.py "${{ steps.meet.outputs.url }}"' in workflow
     assert '--backend "${{ steps.site.outputs.url }}/api"' in workflow
     assert workflow.index("live_check.py") < workflow.index("browser_check.py")
+
+
+class MissingPage:
+    """The page a wrong link opens, with its heading colours and job search link."""
+
+    def __init__(self, colours=("rgb(234, 240, 255)", "image"), links=1):
+        self.colours = list(colours) if colours else None
+        self.links = links
+
+    def wait_for_selector(self, selector, timeout):
+        return True
+
+    def evaluate(self, script):
+        return self.colours
+
+    def locator(self, selector):
+        page = self
+
+        class Count:
+            def count(self):
+                return page.links
+
+        return Count()
+
+
+def test_missing_page_passes_when_readable_with_a_link_back():
+    assert browser_check.missing_page_is_readable(MissingPage()) == []
+
+
+def test_missing_page_with_white_text_on_white_fails():
+    # Next.js' own 404 page under the LiveKit theme, found December 19, 2026.
+    problems = browser_check.missing_page_is_readable(
+        MissingPage(colours=("rgb(255, 255, 255)", "rgb(255, 255, 255)"))
+    )
+    assert "same background" in problems[0]
+
+
+def test_missing_page_without_heading_or_link_fails():
+    problems = browser_check.missing_page_is_readable(MissingPage(colours=None, links=0))
+    assert problems == ["the missing page has no heading", "the missing page has no link to the job search"]
+
+
+def test_missing_page_check_allows_only_the_404_log():
+    assert browser_check.missing_page_is_readable.expects_404
+    assert not getattr(browser_check.dashboard_lists_jobs, "expects_404", False)
+    assert ("missing page", "/no-such-page", browser_check.missing_page_is_readable) in browser_check.CHECKS
+
+
+def test_missing_page_marker_and_links_are_in_the_page():
+    page = (ROOT / "meet" / "app" / "not-found.tsx").read_text(encoding="utf-8")
+    assert "data-not-found" in page and 'href="/jobs"' in page
+
+
+def test_leftover_livekit_connection_page_is_gone():
+    # It joined any LiveKit server with any token passed in the address.
+    assert not (ROOT / "meet" / "app" / "custom").exists()
+
+
+def test_static_copy_skips_the_missing_page_check():
+    assert browser_check.MISSING_PAGE_CHECK[0] == "missing page"
+    workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "browser_check.py http://localhost:8765/CareerPilot --static" in workflow

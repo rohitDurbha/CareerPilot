@@ -40,7 +40,6 @@ export const LEFT_OUT = [
   'out',
   'app/api',
   'app/rooms',
-  'app/custom',
   'app/left',
   'app/page.tsx',
   'public/avatars',

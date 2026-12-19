@@ -42,9 +42,12 @@ def problems_on_page(page, url, check):
     """Load url, run check(page) and return a list of problems found."""
     problems = []
     page.on("pageerror", lambda error: problems.append(f"page error {error}"))
+    # A check of the missing page expects the browser to log its 404 answer.
+    allowed = MISSING_PAGE_LOG if getattr(check, "expects_404", False) else None
     page.on(
         "console",
         lambda message: message.type == "error"
+        and not (allowed and allowed in message.text)
         and problems.append(f"console error {message.text}"),
     )
     page.on(
@@ -60,6 +63,40 @@ def problems_on_page(page, url, check):
     if page.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
         problems.append("the page is wider than the screen")
     return problems
+
+
+MISSING_PAGE_LOG = "status of 404"
+
+# The heading's text colour and the first background colour or image behind it.
+HEADING_COLOURS = """() => {
+  const heading = document.querySelector('[data-not-found] h1');
+  if (!heading) return null;
+  let node = heading;
+  while (node) {
+    const style = getComputedStyle(node);
+    if (style.backgroundImage !== 'none') return [getComputedStyle(heading).color, 'image'];
+    if (style.backgroundColor !== 'rgba(0, 0, 0, 0)') return [getComputedStyle(heading).color, style.backgroundColor];
+    node = node.parentElement;
+  }
+  return [getComputedStyle(heading).color, 'rgb(255, 255, 255)'];
+}"""
+
+
+def missing_page_is_readable(page):
+    """A wrong link shows CareerPilot's own page, with readable text and a way back."""
+    page.wait_for_selector("[data-not-found]", timeout=WAIT_MS)
+    problems = []
+    colours = page.evaluate(HEADING_COLOURS)
+    if not colours:
+        problems.append("the missing page has no heading")
+    elif colours[0] == colours[1]:
+        problems.append(f"the missing page draws its heading in {colours[0]} on the same background")
+    if not page.locator("[data-not-found] a[href='/jobs']").count():
+        problems.append("the missing page has no link to the job search")
+    return problems
+
+
+missing_page_is_readable.expects_404 = True
 
 
 def dashboard_lists_jobs(page):
@@ -179,15 +216,22 @@ CHECKS = [
     ("dashboard", "/dashboard", dashboard_lists_jobs),
     ("search", "/jobs", search_form_ready),
     ("practice", "/practice", practice_by_role),
+    ("missing page", "/no-such-page", missing_page_is_readable),
 ]
 
 
-def run(room, backend=None):
+MISSING_PAGE_CHECK = CHECKS[-1]
+
+
+def run(room, backend=None, static=False):
     from playwright.sync_api import sync_playwright
 
     room = room.rstrip("/")
     failed = []
     checks = list(CHECKS)
+    if static:
+        # A plain file server answers a wrong link with its own 404 page.
+        checks.remove(MISSING_PAGE_CHECK)
     if backend:
         mode = backend_mode(backend)
         if mode == "mock":
@@ -220,12 +264,15 @@ def main(argv):
     parser = argparse.ArgumentParser(description="Check the hosted pages in a browser")
     parser.add_argument("room", help="address of the web app")
     parser.add_argument("--backend", help="address of the backend, to also run a search")
+    parser.add_argument(
+        "--static", action="store_true", help="a static copy, so skip the missing page check"
+    )
     args = parser.parse_args(argv)
     if not args.room.strip():
         parser.error("the room address is empty")
     if args.backend is not None and not args.backend.strip("/ "):
         parser.error("--backend is empty")
-    return 1 if run(args.room.strip(), args.backend) else 0
+    return 1 if run(args.room.strip(), args.backend, args.static) else 0
 
 
 if __name__ == "__main__":
