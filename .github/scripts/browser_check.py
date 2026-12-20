@@ -121,6 +121,45 @@ def search_form_ready(page):
     return [] if ".pdf" in accept else [f"the resume field accepts {accept!r}"]
 
 
+# Just over the 4 MB the search page and backend allow for a resume.
+LARGE_RESUME_BYTES = 4_100_000
+LARGE_RESUME_MESSAGE = "4 MB or less"
+
+
+def large_resume_is_refused(page):
+    """Choose a resume over 4 MB and expect the page to explain, not upload it.
+
+    Vercel refuses bodies over 4.5 MB with a page that says nothing to the
+    visitor, so the search page checks the size first. Nothing is sent, so the
+    check is safe in live mode.
+    """
+    sent = []
+    page.on(
+        "request",
+        lambda request: request.method == "POST" and sent.append(request.url),
+    )
+    page.wait_for_selector("#keyword", timeout=WAIT_MS)
+    page.fill("#keyword", "Software Engineer")
+    page.fill("#location", "Remote")
+    page.set_input_files(
+        "#resume",
+        {
+            "name": "large-resume.pdf",
+            "mimeType": "application/pdf",
+            "buffer": b"%PDF-1.4\n" + b"0" * LARGE_RESUME_BYTES,
+        },
+    )
+    page.click("form button[type=submit]")
+    page.wait_for_selector("form [role=status]", timeout=WAIT_MS)
+    message = page.inner_text("form [role=status]")
+    problems = []
+    if LARGE_RESUME_MESSAGE not in message:
+        problems.append(f"a resume over 4 MB got {message!r} instead of the size limit")
+    if sent:
+        problems.append(f"a resume over 4 MB was still sent to {sent[0]}")
+    return problems
+
+
 def own_search_reaches_dashboard(page):
     """Search with a resume and expect those openings on the dashboard."""
     page.wait_for_selector("#keyword", timeout=WAIT_MS)
@@ -215,6 +254,7 @@ TRAIN_CHECK = ("train", "/dashboard", train_opens_practice)
 CHECKS = [
     ("dashboard", "/dashboard", dashboard_lists_jobs),
     ("search", "/jobs", search_form_ready),
+    ("large resume", "/jobs", large_resume_is_refused),
     ("practice", "/practice", practice_by_role),
     ("missing page", "/no-such-page", missing_page_is_readable),
 ]

@@ -73,6 +73,13 @@ scoring_window = resume_scoring.MinuteWindow()
 # --- Flask and CORS initialization ---
 
 app = Flask(__name__)
+# Vercel refuses request bodies over 4.5 MB with its own 413 page, which tells
+# a visitor nothing. Resumes get a smaller limit of their own and the whole
+# request a little more for the form fields, so the backend answers first with
+# a reason the search page can show.
+MAX_RESUME_BYTES = 4_000_000
+MAX_CONTENT_LENGTH_BYTES = 4_300_000
+app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH_BYTES
 # Only the configured frontend origins may call the API from a browser.
 # Set CAREERPILOT_ALLOWED_ORIGINS on the host, for example to the Vercel URL.
 CORS(app, origins=list(settings.allowed_origins))
@@ -289,10 +296,48 @@ async def score_resume(resume_text, jobs, api_key):
 # --- Flask Routes ---
 
 NOT_A_PDF = "Upload your resume as a PDF. This file could not be read as one."
+RESUME_TOO_LARGE = (
+    "Your resume is larger than 4 MB. Save it again with smaller images, or as a "
+    "text only PDF, and upload that."
+)
+NO_TEXT_IN_PDF = (
+    "This PDF has no text we can read, which usually means it is a scanned image. "
+    "Export your resume from your editor as a PDF and upload that."
+)
 
 
 class ResumeNotReadable(Exception):
     """The uploaded resume is not a PDF the reader can open."""
+
+
+class ResumeTooLarge(ResumeNotReadable):
+    """The uploaded resume is over MAX_RESUME_BYTES."""
+
+
+def resume_size(resume_file):
+    stream = resume_file.stream
+    start = stream.tell()
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(start)
+    return size
+
+
+@app.before_request
+def refuse_large_requests():
+    """Answer an oversized upload before any route reads the form.
+
+    The routes catch every exception to report a server error, so the 413 that
+    Flask raises when the form is read would come out as a 500 there.
+    """
+    if (request.content_length or 0) > MAX_CONTENT_LENGTH_BYTES:
+        return jsonify({"error": RESUME_TOO_LARGE}), 413
+    return None
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({"error": RESUME_TOO_LARGE}), 413
 
 
 def read_resume_text(resume_file):
@@ -300,7 +345,10 @@ def read_resume_text(resume_file):
 
     A Word file or any other upload that is not a readable PDF raises
     ResumeNotReadable, which the routes answer with a 400 instead of a 500.
+    A file over MAX_RESUME_BYTES raises ResumeTooLarge, answered with a 413.
     """
+    if resume_size(resume_file) > MAX_RESUME_BYTES:
+        raise ResumeTooLarge(f"{resume_size(resume_file)} bytes")
     try:
         pdf_reader = PdfReader(resume_file)
         return "\n".join([page.extract_text() or "" for page in pdf_reader.pages])
@@ -311,6 +359,11 @@ def read_resume_text(resume_file):
 @app.errorhandler(ResumeNotReadable)
 def resume_not_readable(error):
     return jsonify({"error": NOT_A_PDF, "details": str(error)}), 400
+
+
+@app.errorhandler(ResumeTooLarge)
+def resume_too_large(_error):
+    return jsonify({"error": RESUME_TOO_LARGE}), 413
 
 
 @app.route("/", methods=["GET"])
@@ -336,7 +389,7 @@ def upload_resume():
         webhook = job_search_webhook()
         resume_text = read_resume_text(request.files["resume"])
         if not resume_text.strip():
-            return jsonify({"error": "Resume seems empty or could not be read."}), 400
+            return jsonify({"error": NO_TEXT_IN_PDF}), 400
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -466,7 +519,7 @@ def trigger():
 
         resume_text = read_resume_text(request.files["resume"])
         if not resume_text.strip():
-            return jsonify({"error": "Resume seems empty or could not be read."}), 400
+            return jsonify({"error": NO_TEXT_IN_PDF}), 400
 
         async def run_workflows_sequentially():
             result1, jobs = await search_jobs(keyword, location, resume_text)
@@ -550,7 +603,7 @@ def match_openings():
         return jsonify({"error": "Resume file missing"}), 400
     resume_text = read_resume_text(request.files["resume"])
     if not resume_text.strip():
-        return jsonify({"error": "Resume seems empty or could not be read."}), 400
+        return jsonify({"error": NO_TEXT_IN_PDF}), 400
     try:
         boards = job_boards.parse_boards(settings.job_boards)
     except job_boards.BoardConfigError as error:

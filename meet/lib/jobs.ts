@@ -202,6 +202,21 @@ export function resumeSkillsSummary(data: JobBoardsResponse): string {
 }
 
 /** What the search page says once a search ends. */
+/**
+ * The largest resume the search sends. The hosted backend is a Vercel
+ * function, which refuses bodies over 4.5 MB with a page that explains
+ * nothing, and Project/backend.py keeps resumes to the same 4 MB.
+ */
+export const MAX_RESUME_BYTES = 4_000_000;
+
+/** Why a resume of this many bytes cannot be sent, or null when it can. */
+export function resumeSizeProblem(bytes: number): string | null {
+  if (bytes <= MAX_RESUME_BYTES) return null;
+  // Round up so a file just over the limit never reads as 4.0 MB.
+  const megabytes = (Math.ceil(bytes / 100_000) / 10).toFixed(1);
+  return `Your resume is ${megabytes} MB. Upload a PDF of 4 MB or less, for example by saving it again with smaller images.`;
+}
+
 export function searchMessage(search: {
   /** Openings matched against the resume, or null when the match failed. */
   matches: number | null;

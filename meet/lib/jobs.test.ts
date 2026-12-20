@@ -18,6 +18,8 @@ import {
   truncate,
   areSampleJobs,
   searchMessage,
+  resumeSizeProblem,
+  MAX_RESUME_BYTES,
 } from './jobs';
 
 describe('scores', () => {
@@ -191,5 +193,23 @@ describe('what a search tells the visitor', () => {
     expect(areSampleJobs([{ jobId: 'mock-1001', mock: true }])).toBe(true);
     expect(areSampleJobs([{ jobId: 'ashby-ramp-1' }])).toBe(false);
     expect(areSampleJobs([])).toBe(false);
+  });
+});
+
+describe('resumeSizeProblem', () => {
+  it("stays under the backend limit, which stays under Vercel's 4.5 MB body limit", () => {
+    expect(MAX_RESUME_BYTES).toBe(4_000_000);
+  });
+
+  it('lets a resume of 4 MB or less through', () => {
+    expect(resumeSizeProblem(250_000)).toBeNull();
+    expect(resumeSizeProblem(MAX_RESUME_BYTES)).toBeNull();
+  });
+
+  it('says how big a larger resume is and what to do about it', () => {
+    expect(resumeSizeProblem(MAX_RESUME_BYTES + 1)).toBe(
+      'Your resume is 4.1 MB. Upload a PDF of 4 MB or less, for example by saving it again with smaller images.',
+    );
+    expect(resumeSizeProblem(6_240_000)).toMatch(/^Your resume is 6.3 MB\./);
   });
 });

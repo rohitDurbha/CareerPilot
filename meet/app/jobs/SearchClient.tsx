@@ -4,7 +4,7 @@ import Link from 'next/link';
 import * as React from 'react';
 import styles from '@/styles/CareerPilot.module.css';
 import { OpeningsList } from '@/lib/JobCards';
-import { searchMessage, type JobBoardsResponse } from '@/lib/jobs';
+import { resumeSizeProblem, searchMessage, type JobBoardsResponse } from '@/lib/jobs';
 import {
   dashboardHref,
   fetchOpenings,
@@ -46,6 +46,12 @@ export function SearchClient() {
     const resume = form.get('resume');
     if (!(resume instanceof File) || resume.size === 0) {
       setMessage({ text: 'Choose your resume file first.', ok: false });
+      return;
+    }
+    // Checked here so a large file is never uploaded twice just to be refused.
+    const tooLarge = resumeSizeProblem(resume.size);
+    if (tooLarge) {
+      setMessage({ text: tooLarge, ok: false });
       return;
     }
 

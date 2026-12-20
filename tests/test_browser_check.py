@@ -271,3 +271,64 @@ def test_static_copy_skips_the_missing_page_check():
     assert browser_check.MISSING_PAGE_CHECK[0] == "missing page"
     workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "browser_check.py http://localhost:8765/CareerPilot --static" in workflow
+
+
+class LargeResumePage:
+    """Plays the search page after a resume over 4 MB is chosen and sent."""
+
+    def __init__(self, message, posts=()):
+        self.message = message
+        self.posts = list(posts)
+        self.listeners = []
+        self.files = None
+
+    def on(self, event, listener):
+        if event == "request":
+            self.listeners.append(listener)
+
+    def wait_for_selector(self, selector, timeout):
+        return True
+
+    def fill(self, selector, value):
+        pass
+
+    def set_input_files(self, selector, files):
+        self.files = files
+
+    def click(self, selector):
+        for url in self.posts:
+            request = type("Request", (), {"method": "POST", "url": url})()
+            for listener in self.listeners:
+                listener(request)
+
+    def inner_text(self, selector):
+        return self.message
+
+
+SIZE_MESSAGE = (
+    "Your resume is 4.2 MB. Upload a PDF of 4 MB or less, for example by saving it "
+    "again with smaller images."
+)
+
+
+def test_large_resume_passes_when_the_page_explains_and_sends_nothing():
+    page = LargeResumePage(SIZE_MESSAGE)
+    assert browser_check.large_resume_is_refused(page) == []
+    assert len(page.files["buffer"]) > 4_000_000
+
+
+def test_large_resume_fails_when_it_is_uploaded_anyway():
+    page = LargeResumePage("The search did not finish. The backend answered 413", ["https://x/api/trigger"])
+    problems = browser_check.large_resume_is_refused(page)
+    assert len(problems) == 2
+    assert "instead of the size limit" in problems[0]
+    assert "https://x/api/trigger" in problems[1]
+
+
+def test_large_resume_check_runs_in_every_mode_and_matches_the_page():
+    assert ("large resume", "/jobs", browser_check.large_resume_is_refused) in browser_check.CHECKS
+    assert browser_check.MISSING_PAGE_CHECK[0] == "missing page"
+    jobs = (ROOT / "meet" / "lib" / "jobs.ts").read_text(encoding="utf-8")
+    assert browser_check.LARGE_RESUME_MESSAGE in jobs
+    assert "MAX_RESUME_BYTES = 4_000_000" in jobs
+    assert browser_check.LARGE_RESUME_BYTES > 4_000_000
