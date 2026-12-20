@@ -367,3 +367,13 @@ def test_deploy_hands_the_livekit_secrets_to_the_whole_job():
     workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
     for name in LIVEKIT_SECRETS:
         assert workflow.count(f"{name}: ${{{{ secrets.{name} }}}}") == 1
+
+
+def test_board_summary_shows_how_long_each_board_took():
+    body = (
+        '{"boards": [{"board": "greenhouse:stripe", "ok": true, "jobs": 740, "seconds": 3.21},'
+        ' {"board": "lever:palantir", "ok": false, "error": "timed out", "seconds": 25}]}'
+    )
+    assert live_check.board_summary(body) == (
+        "greenhouse:stripe 740 jobs in 3.21s, lever:palantir failed with timed out in 25s"
+    )

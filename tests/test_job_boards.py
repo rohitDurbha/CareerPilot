@@ -6,6 +6,8 @@ none of them reaches the network.
 
 import dataclasses
 import json
+import threading
+import time
 import urllib.error
 from pathlib import Path
 
@@ -184,9 +186,60 @@ def test_one_failing_board_does_not_stop_the_search():
     )
     result = job_boards.search([GREENHOUSE, LEVER, ASHBY], fetch=fetch)
     assert result["count"] == 1
-    assert result["boards"][0] == {"board": "greenhouse:examplecorp", "ok": False, "error": "HTTP 404"}
-    assert result["boards"][1] == {"board": "lever:examplelever", "ok": False, "error": "TimeoutError"}
+    assert without_seconds(result["boards"][0]) == {
+        "board": "greenhouse:examplecorp", "ok": False, "error": "HTTP 404"
+    }
+    assert without_seconds(result["boards"][1]) == {
+        "board": "lever:examplelever", "ok": False, "error": "TimeoutError"
+    }
     assert result["boards"][2]["ok"] is True
+
+
+def without_seconds(entry):
+    return {key: value for key, value in entry.items() if key != "seconds"}
+
+
+def test_search_reports_how_long_each_board_took():
+    result = job_boards.search([GREENHOUSE, LEVER, ASHBY], fetch=all_boards_fetch())
+    for entry in result["boards"]:
+        assert isinstance(entry["seconds"], float) and 0 <= entry["seconds"] < 5
+
+
+def test_a_board_that_stays_slow_is_left_out_at_the_deadline():
+    """A slow download must not hold the search past the function's time limit.
+
+    The fetch timeout only limits each socket read, so a board that keeps
+    sending slowly could run past Vercel's 60 seconds without the deadline.
+    """
+    release = threading.Event()
+    fast = all_boards_fetch()
+
+    def fetch(url):
+        if url == LEVER.url:
+            release.wait(5)
+            raise TimeoutError("never finished")
+        return fast(url)
+
+    started = time.monotonic()
+    try:
+        result = job_boards.search([GREENHOUSE, LEVER, ASHBY], fetch=fetch, deadline=0.3)
+    finally:
+        release.set()
+    assert time.monotonic() - started < 2
+    lever = [entry for entry in result["boards"] if entry["board"] == "lever:examplelever"][0]
+    assert lever["ok"] is False and lever["error"] == "timed out"
+    assert lever["seconds"] == 0.3
+    assert [entry["board"] for entry in result["boards"]] == [
+        "greenhouse:examplecorp", "lever:examplelever", "ashby:exampleashby"
+    ]
+    assert result["total"] == 3  # the two Lever jobs are left out
+
+
+def test_the_board_deadline_leaves_room_inside_the_function_limit():
+    # /match_openings and the fallback /job_boards each search once, and the
+    # browser check gives a search 75 seconds, inside the function's 60.
+    assert job_boards.SEARCH_DEADLINE_SECONDS <= 25
+    assert job_boards.TIMEOUT_SECONDS <= job_boards.SEARCH_DEADLINE_SECONDS
 
 
 def test_search_with_no_boards_is_empty():

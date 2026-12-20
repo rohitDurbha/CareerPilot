@@ -171,10 +171,12 @@ def board_summary(body):
         boards = json.loads(body).get("boards") or []
     except (ValueError, AttributeError):
         return ""
-    return ", ".join(
-        f"{b.get('board')} {b.get('jobs')} jobs" if b.get("ok") else f"{b.get('board')} failed with {b.get('error')}"
-        for b in boards
-    )
+    def describe(b):
+        text = f"{b.get('board')} {b.get('jobs')} jobs" if b.get("ok") else f"{b.get('board')} failed with {b.get('error')}"
+        # The seconds show which board is slow when a search nears the time limit.
+        return f"{text} in {b['seconds']}s" if isinstance(b.get("seconds"), (int, float)) else text
+
+    return ", ".join(describe(b) for b in boards)
 
 
 def openings_total(body):

@@ -16,9 +16,10 @@ from __future__ import annotations
 import html
 import json
 import re
+import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -43,6 +44,10 @@ DEFAULT_JOB_BOARDS = (
 MAX_DESCRIPTION_CHARS = 4000
 MAX_LIMIT = 100
 TIMEOUT_SECONDS = 20
+# The fetch timeout above only limits each socket read, so a board that keeps
+# sending slowly could hold a search past the Vercel function's 60 seconds.
+# A search stops waiting at this deadline and reports the boards it left out.
+SEARCH_DEADLINE_SECONDS = 25
 USER_AGENT = "CareerPilot job search (+https://github.com/rohitDurbha/CareerPilot)"
 
 SLUG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -261,6 +266,12 @@ def matches(job, keyword="", location=""):
 
 
 def _load_board(board, fetch):
+    started = time.monotonic()
+    board, jobs, error = _read_board(board, fetch)
+    return board, jobs, error, round(time.monotonic() - started, 2)
+
+
+def _read_board(board, fetch):
     try:
         payload = fetch(board.url)
     except urllib.error.HTTPError as error:
@@ -270,25 +281,47 @@ def _load_board(board, fetch):
     return board, NORMALISERS[board.kind](board, payload), None
 
 
-def search(boards, keyword="", location="", limit=20, fetch=None):
+def _load_all(boards, fetch, deadline):
+    """Load every board at once, giving up on any still loading at the deadline."""
+    pool = ThreadPoolExecutor(max_workers=min(len(boards), 8))
+    futures = [pool.submit(_load_board, board, fetch) for board in boards]
+    wait(futures, timeout=deadline)
+    # Leave a slow board's thread to finish on its own instead of waiting for it.
+    pool.shutdown(wait=False, cancel_futures=True)
+    return [
+        future.result() if future.done() else (board, None, "timed out", deadline)
+        for board, future in zip(boards, futures)
+    ]
+
+
+def search(boards, keyword="", location="", limit=20, fetch=None, deadline=None):
     """Search every board at once and return matching jobs, newest first.
 
     One board failing never fails the search. Its problem is reported under
-    ``boards`` next to the job count of every board that answered.
+    ``boards`` next to the job count of every board that answered, with the
+    seconds each board took so slow boards show up in the deploy logs. A board
+    still loading after ``deadline`` seconds is reported as timed out.
     """
     fetch = fetch or fetch_json
+    deadline = SEARCH_DEADLINE_SECONDS if deadline is None else deadline
     limit = max(1, min(int(limit), MAX_LIMIT))
     found = []
     report = []
     if boards:
-        with ThreadPoolExecutor(max_workers=min(len(boards), 8)) as pool:
-            results = list(pool.map(lambda board: _load_board(board, fetch), boards))
-        for board, jobs, error in results:
+        for board, jobs, error, seconds in _load_all(boards, fetch, deadline):
             if error:
-                report.append({"board": board.label, "ok": False, "error": error})
+                report.append({"board": board.label, "ok": False, "error": error, "seconds": seconds})
                 continue
             hits = [job for job in jobs if matches(job, keyword, location)]
-            report.append({"board": board.label, "ok": True, "jobs": len(jobs), "matches": len(hits)})
+            report.append(
+                {
+                    "board": board.label,
+                    "ok": True,
+                    "jobs": len(jobs),
+                    "matches": len(hits),
+                    "seconds": seconds,
+                }
+            )
             found.extend(hits)
     found.sort(key=lambda job: job["publishedAt"], reverse=True)
     return {"count": len(found[:limit]), "total": len(found), "jobs": found[:limit], "boards": report}
